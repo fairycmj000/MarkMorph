@@ -149,7 +149,9 @@ function parseNumbering(numberingXml) {
       const aid = attr(c, '@_abstractNumId');
       const levels = {};
       for (const lvl of childrenOf(c).filter((x) => nodeTag(x) === 'lvl')) {
-        const ilvl = attr(lvl, '@_ilvl');
+        // 飞书导出的单级 abstractNum 常省略 w:ilvl（隐式为第 0 级）；缺省按 0 处理，
+        // 否则 numFmt 会被存到 undefined 键上，format() 永远查不到、退回 decimal。
+        const ilvl = attr(lvl, '@_ilvl') || '0';
         const numFmt = attr(findChild(lvl, 'numFmt'), '@_val');
         levels[ilvl] = numFmt;
       }
@@ -298,16 +300,29 @@ function argbToCss(rgb) {
   return '#' + s.toUpperCase();
 }
 
-// Word 单元格底纹（tcPr/shd）→ 背景色；无底纹或 clear 返回 ''
+// Word 单元格底纹（tcPr/shd）→ 背景色；nil（无底纹）或缺少填充色返回 ''。
+// 注意：w:val="clear" 表示「纯色底纹」，背景色即 w:fill；只有 w:val="nil" 才是无底纹。
 function cellFillColor(tcPr) {
   if (!tcPr) return '';
   const shd = findChild(tcPr, 'shd');
   if (!shd) return '';
   const val = attr(shd, '@_val') || '';
-  if (val === 'clear') return '';
+  if (val === 'nil') return '';
   const fill = attr(shd, '@_fill');
   if (!fill || fill === 'auto') return '';
   return argbToCss(fill);
+}
+
+// Word 表格边框色（tblPr/tblBorders/top 的 @_color）→ CSS 颜色；无边框或非纯色返回 ''
+function tblBorderColor(tblNode) {
+  const tblPr = findChild(tblNode, 'tblPr');
+  if (!tblPr) return '';
+  const borders = findChild(tblPr, 'tblBorders');
+  if (!borders) return '';
+  const top = findChild(borders, 'top');
+  if (!top) return '';
+  const color = attr(top, '@_color') || '';
+  return /^[0-9A-Fa-f]{6}$/.test(color) ? '#' + color.toUpperCase() : '';
 }
 
 // 生成 <td> 的 style：始终给背景色（未着色用白色），以盖掉预览 CSS 的斑马纹，忠实还原原表
@@ -951,6 +966,142 @@ function countVMergeContinues(rows, r, startCol) {
   return n;
 }
 
+// 提取段落的纯文本（<w:br> → 换行），用于文本树（├ └ │ 结构图）识别
+function rawParagraphText(kids) {
+  let s = '';
+  const walk = (nodes) => {
+    for (const n of nodes) {
+      const t = nodeTag(n);
+      if (t === '#text') s += nodeVal(n);
+      else if (t === 'r') {
+        for (const k of childrenOf(n).filter((x) => nodeTag(x) !== 'rPr')) {
+          const kt = nodeTag(k);
+          if (kt === 't') s += textOf(k);
+          else if (kt === 'br' || kt === 'cr') s += '\n';
+          else if (kt === 'tab') s += ' ';
+        }
+      } else if (t === 'hyperlink' || t === 'smartTag') walk(childrenOf(n));
+      else if (t === 'sdt') { const sc = findChild(n, 'sdtContent'); if (sc) walk(childrenOf(sc)); }
+    }
+  };
+  walk(kids);
+  return s;
+}
+
+// numFmt → 列表类型与 <ol> 的 type 属性（lowerLetter → a.，lowerRoman → i.，bullet → 无序）
+function listSpec(fmt) {
+  switch (fmt) {
+    case 'bullet': return { tag: 'ul', attr: '' };
+    case 'lowerLetter': return { tag: 'ol', attr: ' type="a"' };
+    case 'upperLetter': return { tag: 'ol', attr: ' type="A"' };
+    case 'lowerRoman': return { tag: 'ol', attr: ' type="i"' };
+    case 'upperRoman': return { tag: 'ol', attr: ' type="I"' };
+    default: return { tag: 'ol', attr: '' }; // decimal 及其它 → 1. 2. 3.
+  }
+}
+
+// 高亮块（单格表格带背景底纹）内部内容 → HTML：标题 <h*>、嵌套列表 <ol>/<ul>、
+// 文本树 <pre><code>、嵌套表格、普通段落 <p>。输出为纯 HTML 块，marked 原样透传，
+// 避免 markdown 在 <div> 块级 HTML 内不被解析的问题。
+async function renderCalloutHtml(tc, ctx) {
+  // 第一遍：飞书把多级列表的层级编码在段落缩进 w:ind/@_left（而非 ilvl），
+  // 收集所有列表项的缩进值，排序去重后按序映射为层级（0/1/2…）。
+  const indents = new Set();
+  for (const c of childrenOf(tc)) {
+    if (nodeTag(c) !== 'p') continue;
+    const pPr = findChild(c, 'pPr');
+    if (!pPr || !findChild(pPr, 'numPr')) continue;
+    const ind = findChild(pPr, 'ind');
+    indents.add(parseInt(attr(ind, '@_left') || '0', 10));
+  }
+  const sortedIndents = Array.from(indents).sort((a, b) => a - b);
+  const levelOf = (left) => {
+    const i = sortedIndents.indexOf(left);
+    return i < 0 ? 0 : i;
+  };
+
+  let lastNonBulletIndent = null;
+  let lastNonBulletLevel = null;
+
+  const parts = [];
+  const stack = []; // 已打开列表：{ tag, attr, hasLi }
+  const closeList = () => {
+    const s = stack.pop();
+    if (s.hasLi) parts.push('</li>');
+    parts.push('</' + s.tag + '>');
+  };
+  const closeAll = () => { while (stack.length) closeList(); };
+  // 调整已打开列表深度至 targetDepth，再追加一个 <li>（不立即闭合，供子列表嵌套）
+  const emitItem = (targetDepth, spec, text) => {
+    while (stack.length > targetDepth) closeList();
+    if (stack.length === targetDepth && stack[stack.length - 1].tag !== spec.tag) closeList();
+    while (stack.length < targetDepth) {
+      parts.push('<' + spec.tag + spec.attr + '>');
+      stack.push({ tag: spec.tag, attr: spec.attr, hasLi: false });
+    }
+    if (stack[stack.length - 1].hasLi) parts.push('</li>');
+    parts.push('<li>' + text);
+    stack[stack.length - 1].hasLi = true;
+  };
+
+  for (const c of childrenOf(tc)) {
+    const t = nodeTag(c);
+    if (t === 'p') {
+      const pPr = findChild(c, 'pPr');
+      const kids = childrenOf(c).filter((x) => nodeTag(x) !== 'pPr');
+      if (pPr) {
+        const pStyle = findChild(pPr, 'pStyle');
+        if (pStyle) {
+          const v = attr(pStyle, '@_val');
+          const lvl = /^[1-6]$/.test(v) ? parseInt(v, 10) : 0;
+          if (lvl) {
+            closeAll();
+            const text = (await renderHtmlInlines(kids, ctx)).trim();
+            if (text) { parts.push(`<h${lvl}>${text}</h${lvl}>`); ctx.stats.headings++; }
+            continue;
+          }
+        }
+      }
+      if (pPr && findChild(pPr, 'numPr')) {
+        const numPr = findChild(pPr, 'numPr');
+        const ilvl = parseInt(attr(findChild(numPr, 'ilvl'), '@_val') || '0', 10);
+        const numId = attr(findChild(numPr, 'numId'), '@_val');
+        const fmt = ctx.numbering.format(numId, ilvl);
+        const text = (await renderHtmlInlines(kids, ctx)).trim();
+        if (!text) continue;
+        const ind = findChild(pPr, 'ind');
+        const left = parseInt(attr(ind, '@_left') || '0', 10);
+        let level = levelOf(left);
+        // 飞书偶发「项目符号与上级同缩进」的不一致导出：项目符号是叶子，
+        // 若其缩进不深于上一个非符号项，视为其下一级。
+        if (fmt === 'bullet' && lastNonBulletLevel != null && left <= lastNonBulletIndent) {
+          level = lastNonBulletLevel + 1;
+        }
+        if (fmt !== 'bullet') { lastNonBulletIndent = left; lastNonBulletLevel = level; }
+        emitItem(level + 1, listSpec(fmt), text);
+        continue;
+      }
+      // 仅顶层（无缩进）段落结束列表；缩进段落属于当前列表项，保留列表，作为 <li> 内的子内容。
+      const ind = pPr ? findChild(pPr, 'ind') : null;
+      const left = parseInt(attr(ind, '@_left') || '0', 10);
+      if (left === 0) closeAll();
+      const raw = rawParagraphText(kids);
+      if (isTextTree(raw)) {
+        parts.push('<pre><code>' + escapeHtml(raw) + '</code></pre>');
+        continue;
+      }
+      const text = (await renderHtmlInlines(kids, ctx)).trim();
+      if (text) parts.push(`<p>${text}</p>`);
+    } else if (t === 'tbl') {
+      closeAll();
+      const nested = await renderHtmlTable(c, ctx);
+      if (nested) { ctx.stats.tables++; parts.push(nested); }
+    }
+  }
+  closeAll();
+  return parts.join('\n');
+}
+
 async function renderHtmlTable(tblNode, ctx) {
   const trs = childrenOf(tblNode).filter((c) => nodeTag(c) === 'tr');
   const rows = [];
@@ -1274,7 +1425,19 @@ async function renderBlocks(children, ctx, out) {
       // 避免把真正的表格/段落扁平化成一个大单元格。
       if (isSingleCellTable(c)) {
         const tc = singleCellOf(c);
-        if (tc) await renderBlocks(childrenOf(tc), ctx, out);
+        if (tc) {
+          const fill = cellFillColor(findChild(tc, 'tcPr'));
+          if (fill) {
+            // 飞书「高亮块」也导出为单格表格，但单元格带背景底纹 + 彩色边框：
+            // 渲染成带背景/边框的容器（内部内容渲染为纯 HTML），高保真保留高亮块外观。
+            const body = await renderCalloutHtml(tc, ctx);
+            const border = tblBorderColor(c);
+            const style = `background-color:${fill};` + (border ? `border:1px solid ${border};` : '');
+            out.push(`<div class="callout" style="${style}padding:8px 12px;border-radius:4px;">\n${body}\n</div>`);
+          } else {
+            await renderBlocks(childrenOf(tc), ctx, out);
+          }
+        }
       } else if (ctx.htmlTables) {
         const html = await renderHtmlTable(c, ctx);
         if (html) out.push(html);
