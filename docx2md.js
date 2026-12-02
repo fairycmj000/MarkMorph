@@ -16,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const JSZip = require('jszip');
 const { XMLParser } = require('fast-xml-parser');
+const sharp = require('sharp');
 
 // preserveOrder：按文档顺序保留 <w:p> 与 <w:tbl> 的交错顺序（正文与表格混排时必须）。
 // removeNSPrefix：去掉 w:/a:/r:/v:/o: 前缀，元素名与属性名都变简洁（如 w:p → p、r:id → @_id）。
@@ -245,26 +246,123 @@ function resolveZipPath(target) {
   return path.posix.normalize(path.posix.join('word', t));
 }
 
+// 图片最长边像素上限：超过则用 sharp 等比缩小，避免超大 base64 造成内存/体积膨胀（合并导出 OOM）。
+// 取 2400：相对全分辨率仍缩 ~10 倍体积（足以避免 OOM），但比 1920 少处理一批中等尺寸图，加载更快、清晰度也更好。
+const IMAGE_MAX_DIM = 2400;
+
+// 快速读取图片像素尺寸（仅解析文件头，不加载 sharp），用于判断是否需要降采样
+function readImageDimensions(buf) {
+  try {
+    if (!buf || buf.length < 24) return null;
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) {
+      return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) }; // PNG
+    }
+    if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) {
+      return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) }; // GIF
+    }
+    if (buf[0] === 0xFF && buf[1] === 0xD8) {
+      // JPEG：扫描 SOF 标记取尺寸
+      let i = 2;
+      while (i < buf.length - 9) {
+        if (buf[i] !== 0xFF) { i++; continue; }
+        const m = buf[i + 1];
+        if ((m >= 0xC0 && m <= 0xCF) && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) {
+          return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+        }
+        i += 2 + buf.readUInt16BE(i + 2);
+      }
+      return null;
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// 用 sharp 降采样：最长边 > IMAGE_MAX_DIM 时缩小；不透明转 JPEG、透明保留 PNG；失败或已够小返回原 buffer
+async function downscaleImageBuffer(buf) {
+  // 先用文件头快速判断尺寸：小图（或读不出尺寸）直接跳过，避免对大图集做无谓的 sharp 调用
+  const dims = readImageDimensions(buf);
+  if (!dims || !dims.width || !dims.height || Math.max(dims.width, dims.height) <= IMAGE_MAX_DIM) {
+    return { buffer: buf, mime: '' };
+  }
+  try {
+    const img = sharp(buf);
+    const meta = await img.metadata();
+    const resized = img.resize({ width: IMAGE_MAX_DIM, height: IMAGE_MAX_DIM, fit: 'inside', withoutEnlargement: true });
+    if (meta.hasAlpha) {
+      return { buffer: await resized.png().toBuffer(), mime: 'image/png' };
+    }
+    return { buffer: await resized.jpeg({ quality: 90 }).toBuffer(), mime: 'image/jpeg' };
+  } catch (e) {
+    return { buffer: buf, mime: '' };
+  }
+}
+
+// 处理一张图片：MIME 检测 + 扩展名修正 + 大图降采样 → { outName, buffer, mime }
+async function processImageBuffer(buf, filename) {
+  const scaled = await downscaleImageBuffer(buf);
+  const outBuf = scaled.buffer;
+  let mime = scaled.mime;
+  let outName = filename;
+  if (mime) {
+    outName = path.posix.basename(filename, path.posix.extname(filename)) + (mime === 'image/jpeg' ? '.jpg' : '.png');
+  } else {
+    // 飞书导出常把 JPEG 存成 .png：按魔数修正扩展名与 MIME，避免内联/落盘格式错误
+    const det = detectImageMime(outBuf);
+    const origMime = mimeFor(filename);
+    mime = (det && det.mime) || origMime;
+    if (det && det.mime !== origMime) {
+      outName = path.posix.basename(filename, path.posix.extname(filename)) + det.ext;
+    }
+  }
+  return { outName, buffer: outBuf, mime };
+}
+
+// 预扫描 word/media/* 并并行降采样（限并发 4），填充缓存；遍历时 ensureImage 直接命中，避免顺序降采样拖慢大文档
+async function preloadImages(zip, ctx) {
+  const mediaPaths = Object.keys(zip.files).filter(p => /^word\/media\//.test(p));
+  if (!mediaPaths.length) return;
+  const LIMIT = 4;
+  let idx = 0;
+  const workers = Array.from({ length: Math.min(LIMIT, mediaPaths.length) }, async () => {
+    while (idx < mediaPaths.length) {
+      const p = mediaPaths[idx++];
+      const filename = path.posix.basename(p);
+      if (ctx.mediaByName.has(filename)) continue;
+      let buf;
+      try { buf = await zip.files[p].async('nodebuffer'); } catch (e) { continue; }
+      const r = await processImageBuffer(buf, filename);
+      if (!ctx.images.has(r.outName)) ctx.images.set(r.outName, { buffer: r.buffer, mime: r.mime });
+      ctx.mediaByName.set(filename, r.outName);
+    }
+  });
+  await Promise.all(workers);
+}
+
 async function ensureImage(target, filename, ctx) {
-  if (ctx.images.has(filename)) return filename;
+  // 预扫描命中：记录引用顺序并返回修正后的名字
+  if (ctx.mediaByName.has(filename)) {
+    const outName = ctx.mediaByName.get(filename);
+    if (!ctx.referenced.has(outName)) {
+      ctx.referenced.add(outName);
+      ctx.imageOrder.push(outName);
+      ctx.stats.images++;
+    }
+    return outName;
+  }
+  // 回退（非 word/media 下的图片）：按原逻辑读 + 处理
   const zipPath = resolveZipPath(target);
   const f = ctx.zip.file(zipPath);
   if (!f) return filename;
-  const buf = await f.async('nodebuffer');
-  // 飞书导出常把 JPEG 存成 .png：按魔数修正扩展名与 MIME，避免内联/落盘格式错误
-  const det = detectImageMime(buf);
-  const origMime = mimeFor(filename);
-  let outName = filename;
-  let mime = origMime;
-  if (det && det.mime !== origMime) {
-    outName = path.posix.basename(filename, path.posix.extname(filename)) + det.ext;
-    mime = det.mime;
-  }
-  if (ctx.images.has(outName)) return outName;
-  ctx.images.set(outName, { buffer: buf, mime });
-  ctx.imageOrder.push(outName);
+  let buf;
+  try { buf = await f.async('nodebuffer'); } catch (e) { return filename; }
+  const r = await processImageBuffer(buf, filename);
+  if (ctx.images.has(r.outName)) return r.outName;
+  ctx.images.set(r.outName, { buffer: r.buffer, mime: r.mime });
+  ctx.imageOrder.push(r.outName);
   ctx.stats.images++;
-  return outName;
+  return r.outName;
 }
 
 // ===================== HTML 输出辅助（Word→HTML 无损表格用） =====================
@@ -1477,11 +1575,16 @@ async function convertDocxToMarkdown(docxPath, opts) {
     numbering,
     images: new Map(),
     imageOrder: [],
+    mediaByName: new Map(),
+    referenced: new Set(),
     counters: {},
     htmlTables: !!opts.htmlTables,
     filterable: opts.filterable !== false,
     stats: { headings: 0, tables: 0, embeddedSheets: 0, images: 0, hyperlinks: 0 }
   };
+
+  // 预扫描 + 并行降采样所有图片，避免遍历时顺序降采样拖慢大文档
+  await preloadImages(zip, ctx);
 
   const blocks = [];
   await renderBlocks(childrenOf(body), ctx, blocks);

@@ -839,6 +839,16 @@
     </div>
     <div class="help-body">
       <h2>最新更新</h2>
+      <p><b>多文件支持 Word（.docx）</b></p>
+      <ul>
+        <li><b>多文件入口可同时打开 .md 和 .docx</b>：分屏并列预览（.docx 高保真、只读），单个文件与合并下载均支持 HTML / PDF</li>
+        <li><b>合并 PDF 按文件名作为一级标题</b>：合并后每个文件名作为一级标题、正文标题自动降一级，目录/书签可清晰区分各文件章节</li>
+      </ul>
+      <p><b>图片处理优化</b></p>
+      <ul>
+        <li><b>插入图片自动缩小</b>：粘贴/插入图片自动等比缩小（最长边 1920px），修复编辑框卡顿、输出体积过大</li>
+        <li><b>Word 图片降采样</b>：Word 转 HTML/PDF 时对超大图片降采样（最长边 2400px），修复多文件合并 PDF 内存溢出闪退</li>
+      </ul>
       <p><b>高亮块背景 / 多级列表层级还原</b></p>
       <ul>
         <li><b>高亮块背景与边框还原</b>：飞书导出的「高亮块」（带背景色 / 边框的说明块）此前转换时背景与边框丢失，现已在 Word → HTML / PDF 完整还原</li>
@@ -848,25 +858,6 @@
       <ul>
         <li><b>新增 Word → PDF 入口</b>：把 <code>.docx</code> 高保真转换为 <code>.pdf</code>（还原表格颜色/合并、嵌入 Excel、图片、流程图、文本树，自动生成书签目录，宽表自动 A3）</li>
         <li><b>正文文字颜色 / 高亮（底纹）也还原</b>：Word → HTML / MD / PDF 三条链路都保留正文普通段落的字体色与高亮底纹</li>
-      </ul>
-      <p><b>搜索与替换</b></p>
-      <ul>
-        <li><b>修复跨格式 / 英文多词短语搜不到</b>：加粗、链接、代码、彩色文字等内联格式会把一段文本拆成碎片导致搜索漏检，现已跨格式边界整体匹配</li>
-        <li><b>搜索定位</b>：预览中按 <b>Ctrl+F</b>（或点 🔍）呼出搜索框，关键字逐条高亮定位</li>
-        <li><b>替换</b>：编辑态下支持「替换当前 / 全部替换」；多文件分屏每个分屏可独立搜索 + 替换，只读分屏点「替换」会自动切入编辑态再执行</li>
-      </ul>
-      <p><b>章节目录定位</b></p>
-      <ul>
-        <li><b>补全 H6 标题 + 优化滚动定位</b>：低级标题（H6）此前不在目录里、点击定位有偏差；现已补全并做滚动收尾校正，跳转更精准</li>
-      </ul>
-      <p><b>编辑可撤销 / 重做</b></p>
-      <ul>
-        <li><b>Ctrl+Z 撤销 / Ctrl+Y（或 Ctrl+Shift+Z）重做</b>：手动输入、替换、插入图片均可撤销；连续输入自动合并为一步</li>
-        <li><b>多文件分屏同样支持</b>：每个分屏的编辑框都支持撤销 / 重做</li>
-      </ul>
-      <p><b>Word 转换可直接编辑</b></p>
-      <ul>
-        <li><b>Word → MD / HTML 可直接编辑转换结果</b>：预览后点「编辑」修改转换结果再下载；编辑后的下载为<b>自包含</b>内容（图片内联，无需 assets 文件夹）</li>
       </ul>
 
       <h2>一、快速上手</h2>
@@ -892,15 +883,15 @@
       </ul>
 
       <h2>三、多文件（分屏预览 + 合并下载）</h2>
-      <p>把多个 Markdown 一次性打开，<b>分屏并列预览</b>，并可<b>合并下载</b>为一个文档：</p>
+      <p>把多个 Markdown / Word 一次性打开，<b>分屏并列预览</b>，并可<b>合并下载</b>为一个文档：</p>
       <ul>
-        <li>把多个 <code>.md</code> 文件拖入「多文件」入口（最多 8 个），自动进入<b>全屏分屏预览</b></li>
-        <li>每个分屏都可<b>编辑并保存 / 取消</b>回源文件；<b>拖动分屏标题</b>调整顺序，点分屏右上角 ✕ 关闭</li>
+        <li>把多个 <code>.md</code> / <code>.docx</code> 文件拖入「多文件」入口（最多 8 个），自动进入<b>全屏分屏预览</b></li>
+        <li><code>.md</code> 分屏可<b>编辑并保存 / 取消</b>回源文件；<code>.docx</code> 分屏只读预览（高保真还原）；<b>拖动分屏标题</b>调整顺序，点分屏右上角 ✕ 关闭</li>
         <li>点顶部布局切换按钮（▬/▦），在<b>一行 8 格</b>与<b>上下两行各 4 格</b>间切换，均等宽 / 等高铺满</li>
-        <li>点右上角「合并下载」：<b>勾选</b>要合并的文件、<b>拖动排序</b>、<b>双击文件名重命名</b>，再选择格式（HTML / PDF / Word）</li>
-        <li>预览中可点「+ 添加文件」继续追加 .md 文件（不超过 8 个）</li>
+        <li>点右上角「合并下载」：<b>勾选</b>要合并的文件、<b>拖动排序</b>、<b>双击文件名重命名</b>，再选择格式（HTML / PDF；含 <code>.docx</code> 时 Word 不可用）</li>
+        <li>预览中可点「+ 添加文件」继续追加 .md / .docx 文件（不超过 8 个）</li>
       </ul>
-      <p>合并为 <b>HTML</b> 时生成顶部标签页 + 汇总目录 + 阅读进度条；合并为 <b>PDF / Word</b> 时按指定顺序<b>从上到下</b>拼接内容。</p>
+      <p>合并为 <b>HTML</b> 时生成顶部标签页 + 汇总目录 + 阅读进度条；合并为 <b>PDF</b> 时按指定顺序<b>从上到下</b>拼接内容（<code>.md</code> 与 <code>.docx</code> 都先转 HTML 再合并，高亮块等样式完整保留）。</p>
 
       <h2>四、预览面板常用操作</h2>
       <h3>目录导航栏</h3>
@@ -1055,10 +1046,10 @@
   <div class="card card-merge">
     <div class="card-title">多文件 <span class="badge">分屏</span></div>
     <div class="drop-zone" id="dropZoneMerge">
-      <input type="file" id="fileInputMerge" accept=".md" multiple>
+      <input type="file" id="fileInputMerge" accept=".md,.docx" multiple>
       <div class="drop-icon">🗂️</div>
       <div class="drop-text">
-        拖入或点击选择多个 .md 文件
+        拖入或点击选择多个 .md / .docx 文件
         <span>分屏预览并合并导出</span>
       </div>
     </div>
@@ -1113,7 +1104,7 @@
   </div>
 </div>
 
-<input type="file" id="addFileInput" accept=".md" multiple hidden>
+<input type="file" id="addFileInput" accept=".md,.docx" multiple hidden>
 <input type="file" id="imageInput" accept="image/*" multiple hidden>
 
 <div class="merge-overlay" id="mergeOverlay">
@@ -2061,13 +2052,55 @@
     });
   }
 
-  // 把一组图片文件插入到编辑框光标处（转为 base64 内联，PDF/HTML/Word 均可显示）
+  // 图片最长边像素上限：超过则等比缩小，避免超大 base64 让编辑器卡顿、输出文件过大
+  const IMAGE_MAX_DIM = 1920;
+
+  function loadImage(dataUrl) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('图片加载失败'));
+      img.src = dataUrl;
+    });
+  }
+
+  function imageHasAlpha(ctx, w, h) {
+    const d = ctx.getImageData(0, 0, w, h).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i] < 255) return true;
+    return false;
+  }
+
+  // 等比缩小到最长边不超过 IMAGE_MAX_DIM；不透明图转 JPEG 进一步减小体积，透明图保留 PNG
+  async function downscaleImage(file) {
+    const original = await fileToDataUrl(file);
+    try {
+      const img = await loadImage(original);
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if (!w || !h || Math.max(w, h) <= IMAGE_MAX_DIM) return original;
+      const scale = IMAGE_MAX_DIM / Math.max(w, h);
+      const dw = Math.max(1, Math.round(w * scale));
+      const dh = Math.max(1, Math.round(h * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = dw;
+      canvas.height = dh;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, dw, dh);
+      const isPng = (file.type || '').toLowerCase() === 'image/png';
+      const keepPng = isPng && imageHasAlpha(ctx, dw, dh);
+      return keepPng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.9);
+    } catch (e) {
+      return original;
+    }
+  }
+
+  // 把一组图片文件插入到编辑框光标处（先等比缩小再转 base64 内联，PDF/HTML/Word 均可显示）
   async function insertImageFiles(textarea, files) {
     const list = Array.from(files || []).filter(f => f && f.type && f.type.startsWith('image/'));
     if (!list.length) return;
     const parts = [];
     for (const f of list) {
-      const dataUrl = await fileToDataUrl(f);
+      const dataUrl = await downscaleImage(f);
       const alt = (f.name || '').replace(/\.[^.]+$/, '') || '图片';
       parts.push('![' + alt + '](' + dataUrl + ')');
     }
@@ -2541,13 +2574,26 @@
     renderMultiPreview(task.files);
   });
 
-  // File 对象数组 → { name, content, srcPath }
+  // File 对象数组 → { name, content, srcPath, type }
+  // .md 读取为文本（markdown）；.docx 走 Word→HTML 高保真转换，content 存已内联图片的混合内容
   async function filesToItems(fileList) {
     const items = [];
     for (const f of fileList) {
-      if (!f.name.toLowerCase().endsWith('.md')) continue;
-      const content = await readFile(f);
-      items.push({ name: f.name, content, srcPath: safeGetFilePath(f) });
+      const lower = f.name.toLowerCase();
+      const srcPath = safeGetFilePath(f);
+      if (lower.endsWith('.md')) {
+        const content = await readFile(f);
+        items.push({ name: f.name, content, srcPath, type: 'md' });
+      } else if (lower.endsWith('.docx')) {
+        try {
+          const r = await window.api.convertDocxToHtml(srcPath);
+          if (r && !r.error && r.inlineMarkdown != null) {
+            items.push({ name: f.name, content: r.inlineMarkdown, srcPath, type: 'docx' });
+          }
+        } catch (e) {
+          // 单个 docx 转换失败：跳过该文件
+        }
+      }
     }
     return items;
   }
@@ -2583,6 +2629,7 @@
   // 打开多文件分屏预览（默认全屏）；已打开时在现有基础上追加（去重）
   async function openMultiPreview(fileList) {
     if (!fileList || !fileList.length) return;
+    setStatus(statusMerge, 'loading', '<div class="spinner"></div> 解析文件...');
     const items = await filesToItems(Array.from(fileList));
     if (appendMultiItems(items)) return;
     openMultiItems(items);
@@ -2591,7 +2638,7 @@
   // 直接以已解析的文件项打开多文件分屏（文件选择入口、.md 关联打开共用）
   function openMultiItems(items) {
     if (!items || items.length === 0) {
-      setStatus(statusMerge, 'error', '请选择 .md 文件');
+      setStatus(statusMerge, 'error', '请选择 .md 或 .docx 文件');
       return;
     }
     if (items.length > MAX_MULTI) {
@@ -2651,6 +2698,7 @@
   paneDownloadMenu.className = 'pane-download-menu';
   paneDownloadMenu.hidden = true;
   const PaneFmtLabels = { pdf: 'PDF', html: 'HTML', word: 'Word' };
+  const paneFmtBtns = {};
   Object.keys(PaneFmtLabels).forEach(fmt => {
     const b = document.createElement('button');
     b.textContent = '下载 ' + PaneFmtLabels[fmt];
@@ -2659,6 +2707,7 @@
       closePaneDownloadMenu();
       if (pane && pane.isConnected) downloadPaneFile(pane, fmt);
     });
+    paneFmtBtns[fmt] = b;
     paneDownloadMenu.appendChild(b);
   });
   document.body.appendChild(paneDownloadMenu);
@@ -2675,6 +2724,8 @@
 
   function openPaneDownloadMenu(pane, btn) {
     downloadTargetPane = pane;
+    // Word 分屏无「下载 Word」入口，仅 PDF / HTML
+    paneFmtBtns.word.hidden = !!(pane._file && pane._file.type === 'docx');
     const r = btn.getBoundingClientRect();
     paneDownloadMenu.hidden = false;
     paneDownloadMenu.style.top = (r.bottom + 4) + 'px';
@@ -2718,6 +2769,7 @@
     edit.className = 'pane-btn';
     edit.textContent = '编辑';
     edit.addEventListener('click', () => togglePaneEdit(pane));
+    if (f.type === 'docx') edit.hidden = true;   // Word 分屏只读，不做 markdown 源码编辑
 
     const img = document.createElement('button');
     img.className = 'pane-btn pane-img-btn';
@@ -3070,7 +3122,17 @@
   function openMergePopup() {
     const task = previewPanel._pendingTask;
     if (!task || task.type !== 'multi' || task.files.length === 0) return;
-    mergeFiles = task.files.map(f => ({ name: f.name, content: f.content, srcPath: f.srcPath, checked: true }));
+    mergeFiles = task.files.map(f => ({ name: f.name, content: f.content, srcPath: f.srcPath, type: f.type, checked: true }));
+    // Word 合并仅支持 .md；含 .docx 时禁用 Word 选项并回退到 HTML
+    const hasDocx = task.files.some(f => f.type === 'docx');
+    const wordRadio = mergeOverlay.querySelector('input[name="mergeFormat"][value="word"]');
+    if (wordRadio) {
+      wordRadio.disabled = hasDocx;
+      if (hasDocx && wordRadio.checked) {
+        const htmlRadio = mergeOverlay.querySelector('input[name="mergeFormat"][value="html"]');
+        if (htmlRadio) htmlRadio.checked = true;
+      }
+    }
     renderMergeList();
     mergeOverlay.classList.add('open');
   }

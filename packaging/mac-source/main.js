@@ -680,16 +680,38 @@ ipcMain.handle('convert-merge', async (event, { files, filename }) => {
   }
 });
 
+// 把正文的 ATX 标题整体降一级（H1→H2 … H5→H6，H6 保持），跳过围栏代码块内的行。
+// 用单次 replace 处理（不用 split/join），避免大内容（含大量内联图片）时产生额外临时内存导致 OOM。
+function demoteHeadings(md) {
+  let inFence = false;
+  let fenceChar = '';
+  return String(md || '').replace(/^[ \t]*(`{3,}|~{3,})[^\n]*|^(#{1,6})(\s)/gm, (m, fence, hashes, sp) => {
+    if (fence) {
+      const ch = fence[0];
+      if (!inFence) { inFence = true; fenceChar = ch; }
+      else if (ch === fenceChar) { inFence = false; fenceChar = ''; }
+      return m;
+    }
+    if (inFence) return m;
+    return (hashes.length < 6 ? '#' + hashes + sp : m);
+  });
+}
+
 // 多文件合并为单一 markdown：每个文件按自身目录解析相对图片，再按顺序自上而下拼接
 function mergeMarkdown(files) {
   return (files || []).map(f => {
     const content = f.content || '';
     const basedir = f.srcPath ? path.dirname(f.srcPath) : '';
+    // 文档名称作为一级标题，合并后可在目录/导航中区分各文件的章节内容
+    const title = (f.name || '').replace(/\.[^.]+$/, '').trim();
+    const header = title ? `# ${title}\n\n` : '';
     // 相对图片路径 → 绝对 file:// URL，避免拼接后因所在目录不同而失效
-    return content.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (whole, alt, href) => {
+    const body = content.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (whole, alt, href) => {
       if (/^(https?:|data:|file:)/i.test(href) || path.isAbsolute(href)) return whole;
       return `![${alt}](${pathToFileURL(path.resolve(basedir, href)).href})`;
     });
+    // 文档名作为 H1 后，正文标题整体降一级，保持层级清晰
+    return header + demoteHeadings(body);
   }).join('\n\n---\n\n');
 }
 
@@ -1096,9 +1118,10 @@ ipcMain.handle('convert-docx-to-html', async (event, srcPath, opts) => {
     safeLog('convert-docx-to-html handler called, srcPath:', srcPath);
     const { markdown, images, stats } = await convertDocxToHtml(srcPath, opts);
     const baseName = path.basename(srcPath, path.extname(srcPath));
-    const html = buildHtml(inlineDocxImages(markdown, images), '');
+    const inlineMarkdown = inlineDocxImages(markdown, images);
+    const html = buildHtml(inlineMarkdown, '');
     safeLog('convert-docx-to-html done, stats:', stats);
-    return { html, baseName, stats };
+    return { html, baseName, stats, inlineMarkdown };
   } catch (error) {
     safeLog('convert-docx-to-html error:', error);
     return { error: error && error.message ? error.message : String(error) };
