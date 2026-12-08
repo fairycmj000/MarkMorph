@@ -261,8 +261,8 @@ function buildHtml(mdContent, basedir, mermaidSrc) {
     background: #e6f0ff;
     border-left-color: #0366d6;
   }
-  #toc .lvl-1 { font-weight: 700; color: #1a1a1a; font-size: 13px; }
-  #toc .lvl-2 { font-weight: 600; color: #24292e; }
+  #toc .lvl-1 { font-weight: 700; color: #1a1a1a; font-size: 14px; }
+  #toc .lvl-2 { font-weight: 600; color: #24292e; font-size: 13px; }
   #toc .lvl-3 { font-size: 12px; }
   #toc .lvl-4 { font-size: 11.5px; color: #6a737d; }
   #toc .lvl-5 { font-size: 11px; color: #8a939c; }
@@ -393,6 +393,49 @@ function buildHtml(mdContent, basedir, mermaidSrc) {
     cursor: pointer;
   }
   .table-filter-bar .filter-clear:hover { background: #e6f0ff; }
+  .table-filter-bar .filter-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 0 5px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid #eaecef;
+  }
+  .table-filter-bar .filter-select-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    color: #0366d6;
+    font-size: 12px;
+    user-select: none;
+  }
+  .table-filter-bar .filter-select-all input { margin: 0; }
+  .table-filter-bar .filter-toolbar .filter-clear {
+    display: inline-block;
+    width: auto;
+    margin: 0;
+    padding: 2px 10px;
+    font-size: 12px;
+    text-align: center;
+    border: 1px solid #d1d5da;
+    border-bottom: 1px solid #d1d5da;
+    border-radius: 4px;
+    background: #fff;
+    color: #0366d6;
+    cursor: pointer;
+  }
+  .table-filter-bar .filter-toolbar .filter-clear:hover { background: #e6f0ff; }
+  .table-filter-bar .filter-search {
+    display: block;
+    width: calc(100% - 8px);
+    margin: 4px;
+    padding: 3px 6px;
+    font-size: 12px;
+    border: 1px solid #d1d5da;
+    border-radius: 4px;
+  }
   .table-filter-bar .filter-count { color: #6a737d; margin-left: auto; }
   .table-filter-bar button {
     padding: 3px 10px;
@@ -404,6 +447,35 @@ function buildHtml(mdContent, basedir, mermaidSrc) {
     cursor: pointer;
   }
   .table-filter-bar button:hover { background: #e6f0ff; border-color: #0366d6; color: #0366d6; }
+  .table-filter-bar input[type=number] { width: 56px; padding: 2px 6px; font-size: 12px; border: 1px solid #d1d5da; border-radius: 4px; }
+  .table-filter-bar .filter-hint { color: #6a737d; }
+  .table-filter-bar .filter-head { flex-basis: 100%; }
+  .table-filter-bar .field-vis-label { margin-left: 12px; color: #444d56; font-weight: 700; font-size: 12px; }
+  .table-filter-bar .filter-reset {
+    margin-left: auto;
+    padding: 3px 14px;
+    font-size: 12px;
+    border: 1px solid #0366d6;
+    border-radius: 4px;
+    background: #0366d6;
+    color: #fff;
+    cursor: pointer;
+  }
+  .table-filter-bar .filter-reset:hover { background: #0354b0; border-color: #0354b0; }
+  .table-filter-bar .field-vis .filter-multi-trigger { min-width: 140px; }
+  .table-filter-bar .filter-body { display: flex; flex-wrap: wrap; gap: 6px 12px; flex: 1 1 auto; min-width: 0; }
+  .table-filter-bar .filter-body .filter-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    background: #fff;
+    border: 1px solid #e1e4e8;
+    border-radius: 6px;
+  }
+  .table-filter-bar .filter-body .filter-field label { color: #444d56; font-weight: 500; }
+  .table-filter-bar .filter-body .filter-field.active { background: #e8f1ff; border-color: #0366d6; }
+  .table-filter-bar .filter-body .filter-field.active label { color: #0b5cad; }
   code {
     background: #f4f4f4;
     padding: 1px 4px;
@@ -604,7 +676,7 @@ function buildHtml(mdContent, basedir, mermaidSrc) {
     margin: 20mm;
   }
   @media print {
-    #sidebar, #progress-bar, #sidebar-resizer, #zoom-toolbar, #expand-btn, #collapse-btn, #lightbox { display: none !important; }
+    #sidebar, #progress-bar, #sidebar-resizer, #zoom-toolbar, #expand-btn, #collapse-btn, #lightbox, .table-filter-bar { display: none !important; }
     #main { margin-left: 0 !important; max-width: 100% !important; }
     #content { zoom: 1 !important; padding: 20px !important; max-width: 100% !important; }
     .mermaid { page-break-inside: avoid; }
@@ -672,6 +744,7 @@ ${bodyHtml}
     var tocWrapper = document.getElementById('toc-wrapper');
     var headings = Array.from(document.querySelectorAll('#main h1, #main h2, #main h3, #main h4, #main h5, #main h6'));
     var tocItems = [];
+    var clickLockLink = null, clickLockUntil = 0; // 点击跳转时短暂锁定高亮，避免平滑滚动中被 scroll 监听覆盖到父级/同级
 
     headings.forEach(function(h, i) {
       if (!h.id) h.id = 'heading-' + i;
@@ -752,8 +825,11 @@ ${bodyHtml}
         a.dataset.target = node.heading.id;
         a.addEventListener('click', function(e) {
           e.preventDefault();
+          // 立即高亮点击项并展开其祖先，并短暂锁定高亮，避免平滑滚动中被 scroll 监听覆盖到父级/同级
+          clickLockLink = a; clickLockUntil = Date.now() + 1600;
+          tocItems.forEach(function(item) { item.link.classList.toggle('active', item.link === a); });
+          expandTo(node);
           scrollToTarget(node.heading);
-          setTimeout(updateActive, 50);
         });
 
         row.appendChild(toggle);
@@ -805,7 +881,13 @@ ${bodyHtml}
     var progressText = document.getElementById('progress-text');
 
     function getCurrentHeadingIndex() {
-      var offset = 80;
+      var offset = 0;
+      // 滚动到底部时，末尾标题无法越过顶部，直接返回最后一个标题，避免高亮停在父级
+      // （仅当文档可滚动、即内容高于视口时才生效）
+      var scrollEl = document.scrollingElement || document.documentElement;
+      var fullH = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, scrollEl.scrollHeight);
+      var scrolled = window.pageYOffset || scrollEl.scrollTop || document.documentElement.scrollTop || 0;
+      if (headings.length && fullH > window.innerHeight + 2 && scrolled + window.innerHeight >= fullH - 2) return headings.length - 1;
       var idx = 0;
       for (var i = 0; i < headings.length; i++) {
         var top = headings[i].getBoundingClientRect().top;
@@ -825,14 +907,15 @@ ${bodyHtml}
       progressBar.style.width = pct + '%';
       progressText.textContent = '阅读进度 ' + pct + '%';
 
-      var currentIdx = getCurrentHeadingIndex();
+      var locked = clickLockLink && Date.now() < clickLockUntil;
+      var currentIdx = locked ? -1 : getCurrentHeadingIndex();
       var activeLink = null;
       tocItems.forEach(function(item, i) {
-        var isActive = i === currentIdx;
+        var isActive = locked ? (item.link === clickLockLink) : (i === currentIdx);
         item.link.classList.toggle('active', isActive);
         if (isActive) activeLink = item.link;
       });
-      if (currentIdx >= 0 && tocItems[currentIdx]) expandTo(tocItems[currentIdx].node);
+      if (!locked && currentIdx >= 0 && tocItems[currentIdx]) expandTo(tocItems[currentIdx].node);
 
       if (activeLink) {
         var wrapperRect = tocWrapper.getBoundingClientRect();
@@ -1141,132 +1224,378 @@ ${bodyHtml}
           prev.remove();
           prev = table.previousElementSibling;
         }
+        // 冻结列宽：筛选隐藏行后浏览器会按剩余行重算列宽，导致表头与数据错位；
+        // 用 <colgroup> + table-layout:fixed 固定每列初始宽度（取单元格最多的行作参考，按百分比换算铺满 100%）。
+        // colgroup 的百分比列宽同时供「字段显示/隐藏」按列隐藏使用
+        if (!table.querySelector('colgroup')) {
+          var refRow = null, maxCells = 0;
+          for (var rr = 0; rr < table.rows.length; rr++) {
+            if (table.rows[rr].cells.length > maxCells) { maxCells = table.rows[rr].cells.length; refRow = table.rows[rr]; }
+          }
+          if (refRow && maxCells > 0) {
+            var widths = [];
+            var total = 0;
+            for (var cc = 0; cc < maxCells; cc++) {
+              var w = refRow.cells[cc] ? refRow.cells[cc].getBoundingClientRect().width : 0;
+              widths.push(w);
+              total += w;
+            }
+            var colgroup = document.createElement('colgroup');
+            for (var cc = 0; cc < maxCells; cc++) {
+              var col = document.createElement('col');
+              if (total > 0 && widths[cc] > 0) {
+                col.style.width = (widths[cc] / total * 100).toFixed(2) + '%';
+                col.setAttribute('data-orig-w', (widths[cc] / total * 100).toFixed(2));
+              }
+              colgroup.appendChild(col);
+            }
+            table.style.tableLayout = 'fixed';
+            table.style.width = '100%';
+            table.insertBefore(colgroup, table.firstChild);
+          }
+        }
         var meta;
         try { meta = JSON.parse(table.getAttribute('data-filter-meta')); } catch (e) { return; }
         if (!meta || !meta.cols || !meta.cols.length) return;
-        var cols = meta.cols;
-        var labels = (meta.labels && meta.labels.length === cols.length) ? meta.labels : cols.map(function(c) { return '列' + (c + 1); });
 
-        // 数据行 = 带首个筛选列 data-f 属性的 <tr>（表头/前置标题行不参与筛选）
-        var firstKey = 'data-f' + cols[0];
-        var dataRows = Array.prototype.filter.call(table.rows, function(tr) { return tr.hasAttribute(firstKey); });
+        // 表格总列数：取任意行上最大的 data-f 下标 + 1（现在所有行都带全列 data-f）
+        var colCount = 0;
+        for (var r0 = 0; r0 < table.rows.length; r0++) {
+          var attrs = table.rows[r0].attributes;
+          for (var a = 0; a < attrs.length; a++) {
+            if (attrs[a].name.indexOf('data-f') === 0) {
+              var ci = parseInt(attrs[a].name.slice(6), 10);
+              if (!isNaN(ci) && ci + 1 > colCount) colCount = ci + 1;
+            }
+          }
+        }
+        if (!colCount) return;
+        function cellText(r, c) { return (table.rows[r].getAttribute('data-f' + c) || '').trim(); }
+        // 标题行字段名过长时仅显示前 15 个字，其余用省略号（完整字段名放在 title 悬浮提示）
+        function truncateLabel(s) { return s.length > 15 ? s.slice(0, 15) + '……' : s; }
 
-        var optionSets = cols.map(function() { return {}; });
-        dataRows.forEach(function(tr) {
-          cols.forEach(function(col, i) {
-            var v = (tr.getAttribute('data-f' + col) || '').trim();
-            if (v) optionSets[i][v] = true;
-          });
-        });
+        // 默认标题行 = 第 1 行（用户可手动调整）
+        var defaultHeader = 1;
 
         var bar = document.createElement('div');
         bar.className = 'table-filter-bar';
 
-        var multis = [];
-        cols.forEach(function(col, i) {
-          var field = document.createElement('span');
-          field.className = 'filter-field';
-          var lab = document.createElement('label');
-          lab.textContent = labels[i] + '：';
+        var headWrap = document.createElement('span');
+        headWrap.className = 'filter-field filter-head';
+        var headLab = document.createElement('label');
+        var headTitle = document.createElement('b');
+        headTitle.textContent = '标题行';
+        headLab.appendChild(headTitle);
+        headLab.appendChild(document.createTextNode('（可修改标题行）：'));
+        var headInput = document.createElement('input');
+        headInput.type = 'number';
+        headInput.min = 1;
+        headInput.max = table.rows.length;
+        headInput.value = defaultHeader;
+        headInput.title = '指定作为字段名的表头行；标题行及以上冻结，不参与筛选';
+        var headHint = document.createElement('span');
+        headHint.className = 'filter-hint';
+        headWrap.appendChild(headLab);
+        headWrap.appendChild(headInput);
+        headWrap.appendChild(headHint);
+        bar.appendChild(headWrap);
 
-          var multi = document.createElement('span');
-          multi.className = 'filter-multi';
+        var body = document.createElement('span');
+        body.className = 'filter-body';
+        bar.appendChild(body);
 
-          var trigger = document.createElement('span');
-          trigger.className = 'filter-multi-trigger';
-          trigger.textContent = '全部';
+        // 字段显示/隐藏控件：勾选控制对应表格列的显示/隐藏
+        var fieldVisWrap = document.createElement('span');
+        fieldVisWrap.className = 'filter-multi field-vis';
+        var fieldVisLabel = document.createElement('label');
+        fieldVisLabel.className = 'field-vis-label';
+        fieldVisLabel.textContent = '字段：';
+        var fieldVisTrigger = document.createElement('span');
+        fieldVisTrigger.className = 'filter-multi-trigger';
+        fieldVisTrigger.textContent = '全部显示';
+        var fieldVisPanel = document.createElement('span');
+        fieldVisPanel.className = 'filter-multi-panel';
+        fieldVisWrap.appendChild(fieldVisTrigger);
+        fieldVisWrap.appendChild(fieldVisPanel);
+        headWrap.appendChild(fieldVisLabel);
+        headWrap.appendChild(fieldVisWrap);
+        fieldVisTrigger.addEventListener('click', function(e) {
+          e.stopPropagation();
+          var isOpen = fieldVisWrap.classList.contains('open');
+          document.querySelectorAll('.filter-multi.open').forEach(function(x) { x.classList.remove('open'); });
+          if (!isOpen) fieldVisWrap.classList.add('open');
+        });
+        fieldVisPanel.addEventListener('click', function(e) { e.stopPropagation(); });
 
-          var panel = document.createElement('span');
-          panel.className = 'filter-multi-panel';
+        var countEl = document.createElement('span');
+        countEl.className = 'filter-count';
+        var resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'filter-reset';
+        resetBtn.textContent = '筛选项重置';
 
-          var clearBtn = document.createElement('button');
-          clearBtn.type = 'button';
-          clearBtn.className = 'filter-clear';
-          clearBtn.textContent = '清空';
-          panel.appendChild(clearBtn);
+        var state = { cols: [], labels: [], dataRows: [], multis: [] };
+        var EMPTY_VALUE = '__empty__';
+        var EMPTY_LABEL = '（空）';
 
-          var checkboxes = [];
-          var vals = Object.keys(optionSets[i]);
-          vals.sort(function(a, b) {
-            var na = Number(a), nb = Number(b);
-            if (!isNaN(na) && !isNaN(nb)) return na - nb;
-            return String(a).localeCompare(String(b), 'zh-CN');
+        function apply() {
+          var shown = 0;
+          state.dataRows.forEach(function(tr) {
+            var match = true;
+            for (var i = 0; i < state.multis.length; i++) {
+              var m = state.multis[i];
+              var activeVals = m.checkboxes.filter(function(cb) { return cb.checked; }).map(function(cb) { return cb.value; });
+              if (!activeVals.length) continue;
+              var v = (tr.getAttribute('data-f' + m.col) || '').trim();
+              if (v === '') v = EMPTY_VALUE;
+              if (activeVals.indexOf(v) === -1) { match = false; break; }
+            }
+            tr.style.visibility = match ? '' : 'collapse';
+            if (match) shown++;
           });
-          vals.forEach(function(v) {
+          countEl.textContent = '共 ' + shown + ' 条';
+          state.multis.forEach(function(m) {
+            var n = m.checkboxes.filter(function(cb) { return cb.checked; }).length;
+            m.trigger.textContent = n === 0 ? '全部' : '已选 ' + n + ' 项';
+            if (m.field) m.field.classList.toggle('active', n > 0);
+            if (m.selectAllCb) {
+              m.selectAllCb.checked = m.checkboxes.length > 0 && m.checkboxes.every(function(cb) { return cb.checked; });
+            }
+          });
+        }
+
+        function rebuild() {
+          // 先全部显示，避免上一次筛选把某行隐藏后、该行落到标题行以上却仍是隐藏态
+          for (var rr = 0; rr < table.rows.length; rr++) table.rows[rr].style.visibility = '';
+
+          var h = parseInt(headInput.value, 10);
+          if (isNaN(h)) h = defaultHeader;
+          h = Math.max(1, Math.min(table.rows.length, h));
+          headInput.value = h;
+          var headerRow = h - 1;
+
+          // 标题行非空单元格 → 筛选列 + 选项名
+          var cols = [], labels = [];
+          for (var c = 0; c < colCount; c++) {
+            var t = cellText(headerRow, c);
+            if (t) { cols.push(c); labels.push(t); }
+          }
+          if (cols.length > 25) { cols.length = 25; labels.length = 25; }
+
+          // 数据行 = 标题行以下；标题行及以上冻结（始终显示，不参与筛选）
+          var dataRows = [];
+          for (var r = headerRow + 1; r < table.rows.length; r++) dataRows.push(table.rows[r]);
+
+          var optionSets = cols.map(function() { return {}; });
+          dataRows.forEach(function(tr) {
+            cols.forEach(function(col, i) {
+              var v = (tr.getAttribute('data-f' + col) || '').trim();
+              optionSets[i][v || EMPTY_VALUE] = true;
+            });
+          });
+
+          state.cols = cols;
+          state.labels = labels;
+          state.dataRows = dataRows;
+          state.multis = [];
+
+          body.innerHTML = '';
+          cols.forEach(function(col, i) {
+            var field = document.createElement('span');
+            field.className = 'filter-field';
+            var lab = document.createElement('label');
+            var disp = truncateLabel(labels[i]);
+            lab.textContent = disp + '：';
+            if (disp !== labels[i]) lab.title = labels[i];
+
+            var multi = document.createElement('span');
+            multi.className = 'filter-multi';
+
+            var trigger = document.createElement('span');
+            trigger.className = 'filter-multi-trigger';
+            trigger.textContent = '全部';
+
+            var panel = document.createElement('span');
+            panel.className = 'filter-multi-panel';
+
+            var toolbar = document.createElement('div');
+            toolbar.className = 'filter-toolbar';
+
+            var selectAllLabel = document.createElement('label');
+            selectAllLabel.className = 'filter-select-all';
+            var selectAllCb = document.createElement('input');
+            selectAllCb.type = 'checkbox';
+            selectAllLabel.appendChild(selectAllCb);
+            selectAllLabel.appendChild(document.createTextNode(' 全选'));
+
+            var clearBtn = document.createElement('button');
+            clearBtn.type = 'button';
+            clearBtn.className = 'filter-clear';
+            clearBtn.textContent = '清空';
+
+            toolbar.appendChild(selectAllLabel);
+            toolbar.appendChild(clearBtn);
+            panel.appendChild(toolbar);
+
+            var searchInput = document.createElement('input');
+            searchInput.type = 'text';
+            searchInput.className = 'filter-search';
+            searchInput.placeholder = '搜索…';
+            panel.appendChild(searchInput);
+
+            var checkboxes = [];
+            var vals = Object.keys(optionSets[i]);
+            vals.sort(function(a, b) {
+              var na = Number(a), nb = Number(b);
+              if (!isNaN(na) && !isNaN(nb)) return na - nb;
+              return String(a).localeCompare(String(b), 'zh-CN');
+            });
+            vals.forEach(function(v) {
+              var opt = document.createElement('label');
+              opt.className = 'filter-opt';
+              var cb = document.createElement('input');
+              cb.type = 'checkbox';
+              cb.value = v;
+              opt.appendChild(cb);
+              opt.appendChild(document.createTextNode(' ' + (v === EMPTY_VALUE ? EMPTY_LABEL : v)));
+              panel.appendChild(opt);
+              checkboxes.push(cb);
+            });
+
+            multi.appendChild(trigger);
+            multi.appendChild(panel);
+            field.appendChild(lab);
+            field.appendChild(multi);
+            body.appendChild(field);
+            state.multis.push({ col: col, field: field, multi: multi, trigger: trigger, panel: panel, checkboxes: checkboxes, selectAllCb: selectAllCb, clearBtn: clearBtn, searchInput: searchInput });
+          });
+
+          // 字段显示/隐藏勾选（默认全显示，控制表格列的显示/隐藏）
+          function refreshColumnWidths() {
+            var colgroup = table.querySelector('colgroup');
+            if (!colgroup) return;
+            var total = 0;
+            var visCols = [];
+            for (var c = 0; c < colgroup.children.length; c++) {
+              var cc = colgroup.children[c];
+              if (cc.style.visibility === 'collapse') continue;
+              var p = parseFloat(cc.getAttribute('data-orig-w')) || 0;
+              visCols.push(cc);
+              total += p;
+            }
+            if (!visCols.length) return;
+            visCols.forEach(function(cc) {
+              var p = parseFloat(cc.getAttribute('data-orig-w')) || 0;
+              cc.style.width = (total > 0 ? (p / total * 100) : (100 / visCols.length)).toFixed(2) + '%';
+            });
+          }
+          function setColumnVisible(col, visible) {
+            var colgroup = table.querySelector('colgroup');
+            if (colgroup && colgroup.children[col]) {
+              colgroup.children[col].style.visibility = visible ? '' : 'collapse';
+              refreshColumnWidths();
+            } else {
+              for (var rr = 0; rr < table.rows.length; rr++) {
+                var cell = table.rows[rr].cells[col];
+                if (cell) cell.style.display = visible ? '' : 'none';
+              }
+            }
+          }
+          fieldVisPanel.innerHTML = '';
+          var visToolbar = document.createElement('div');
+          visToolbar.className = 'filter-toolbar';
+          var visSelectAllLabel = document.createElement('label');
+          visSelectAllLabel.className = 'filter-select-all';
+          var visSelectAllCb = document.createElement('input');
+          visSelectAllCb.type = 'checkbox';
+          visSelectAllCb.checked = true;
+          visSelectAllLabel.appendChild(visSelectAllCb);
+          visSelectAllLabel.appendChild(document.createTextNode(' 全选'));
+          var visClearBtn = document.createElement('button');
+          visClearBtn.type = 'button';
+          visClearBtn.className = 'filter-clear';
+          visClearBtn.textContent = '清空';
+          visToolbar.appendChild(visSelectAllLabel);
+          visToolbar.appendChild(visClearBtn);
+          fieldVisPanel.appendChild(visToolbar);
+          var visCbs = [];
+          function updateVisSelectAll() {
+            visSelectAllCb.checked = visCbs.length > 0 && visCbs.every(function(cb) { return cb.checked; });
+          }
+          cols.forEach(function(col, i) {
             var opt = document.createElement('label');
             opt.className = 'filter-opt';
             var cb = document.createElement('input');
             cb.type = 'checkbox';
-            cb.value = v;
+            cb.checked = true;
             opt.appendChild(cb);
-            opt.appendChild(document.createTextNode(' ' + v));
-            panel.appendChild(opt);
-            checkboxes.push(cb);
+            opt.appendChild(document.createTextNode(' ' + labels[i]));
+            fieldVisPanel.appendChild(opt);
+            visCbs.push(cb);
+            cb.addEventListener('change', function() {
+              setColumnVisible(col, cb.checked);
+              updateVisSelectAll();
+            });
+          });
+          visSelectAllCb.addEventListener('change', function() {
+            var checked = visSelectAllCb.checked;
+            visCbs.forEach(function(cb) { cb.checked = checked; });
+            cols.forEach(function(col) { setColumnVisible(col, checked); });
+          });
+          visClearBtn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            visCbs.forEach(function(cb) { cb.checked = true; });
+            cols.forEach(function(col) { setColumnVisible(col, true); });
+            updateVisSelectAll();
           });
 
-          multi.appendChild(trigger);
-          multi.appendChild(panel);
-          field.appendChild(lab);
-          field.appendChild(multi);
-          bar.appendChild(field);
-          multis.push({ col: col, multi: multi, trigger: trigger, panel: panel, checkboxes: checkboxes, clearBtn: clearBtn });
-        });
+          headHint.textContent = '第 ' + h + ' 行及以上冻结';
+          countEl.textContent = '共 ' + dataRows.length + ' 条';
 
-        var countEl = document.createElement('span');
-        countEl.className = 'filter-count';
-        countEl.textContent = '共 ' + dataRows.length + ' 条';
-
-        var resetBtn = document.createElement('button');
-        resetBtn.type = 'button';
-        resetBtn.textContent = '重置';
-
-        bar.appendChild(resetBtn);
-        bar.appendChild(countEl);
-
-        function apply() {
-          var shown = 0;
-          dataRows.forEach(function(tr) {
-            var match = true;
-            for (var i = 0; i < multis.length; i++) {
-              var m = multis[i];
-              var activeVals = m.checkboxes.filter(function(cb) { return cb.checked; }).map(function(cb) { return cb.value; });
-              if (!activeVals.length) continue;
-              var v = (tr.getAttribute('data-f' + m.col) || '').trim();
-              if (activeVals.indexOf(v) === -1) { match = false; break; }
-            }
-            tr.style.display = match ? '' : 'none';
-            if (match) shown++;
+          state.multis.forEach(function(m) {
+            m.trigger.addEventListener('click', function(e) {
+              e.stopPropagation();
+              var isOpen = m.multi.classList.contains('open');
+              document.querySelectorAll('.filter-multi.open').forEach(function(x) { x.classList.remove('open'); });
+              if (!isOpen) m.multi.classList.add('open');
+            });
+            m.panel.addEventListener('click', function(e) { e.stopPropagation(); });
+            m.checkboxes.forEach(function(cb) { cb.addEventListener('change', apply); });
+            m.searchInput.addEventListener('input', function() {
+              var q = m.searchInput.value.trim().toLowerCase();
+              m.checkboxes.forEach(function(cb) {
+                var opt = cb.parentElement;
+                opt.style.display = (q === '' || cb.value.toLowerCase().indexOf(q) !== -1) ? '' : 'none';
+              });
+            });
+            m.selectAllCb.addEventListener('change', function() {
+              var checked = m.selectAllCb.checked;
+              m.checkboxes.forEach(function(cb) { cb.checked = checked; });
+              apply();
+            });
+            m.clearBtn.addEventListener('click', function(e) {
+              e.stopPropagation();
+              m.checkboxes.forEach(function(cb) { cb.checked = false; });
+              apply();
+            });
           });
-          countEl.textContent = '共 ' + shown + ' 条';
-          multis.forEach(function(m) {
-            var n = m.checkboxes.filter(function(cb) { return cb.checked; }).length;
-            m.trigger.textContent = n === 0 ? '全部' : '已选 ' + n + ' 项';
-          });
+
+          apply();
         }
 
-        multis.forEach(function(m) {
-          m.trigger.addEventListener('click', function(e) {
-            e.stopPropagation();
-            var isOpen = m.multi.classList.contains('open');
-            document.querySelectorAll('.filter-multi.open').forEach(function(x) { x.classList.remove('open'); });
-            if (!isOpen) m.multi.classList.add('open');
-          });
-          m.panel.addEventListener('click', function(e) { e.stopPropagation(); });
-          m.checkboxes.forEach(function(cb) { cb.addEventListener('change', apply); });
-          m.clearBtn.addEventListener('click', function(e) {
-            e.stopPropagation();
-            m.checkboxes.forEach(function(cb) { cb.checked = false; });
-            apply();
-          });
-        });
         resetBtn.addEventListener('click', function() {
-          multis.forEach(function(m) {
+          state.multis.forEach(function(m) {
             m.checkboxes.forEach(function(cb) { cb.checked = false; });
           });
           apply();
         });
+        headInput.addEventListener('change', rebuild);
 
+        headWrap.appendChild(resetBtn);
+        bar.appendChild(countEl);
         table.parentNode.insertBefore(bar, table);
+
+        rebuild();
       });
     }
     if (document.readyState === 'loading') {
@@ -1450,8 +1779,8 @@ function buildMergedHtml(files, mermaidSrc, editable) {
     background: #e6f0ff;
     border-left-color: #0366d6;
   }
-  #toc .toc-sub .lvl-1 { font-weight: 600; color: #1a1a1a; padding-left: 20px; }
-  #toc .toc-sub .lvl-2 { padding-left: 26px; }
+  #toc .toc-sub .lvl-1 { font-weight: 600; color: #1a1a1a; padding-left: 20px; font-size: 14px; }
+  #toc .toc-sub .lvl-2 { padding-left: 26px; font-size: 13px; }
   #toc .toc-sub .lvl-3 { padding-left: 40px; font-size: 11.5px; }
   #toc .toc-sub .lvl-4 { padding-left: 54px; font-size: 11px; color: #6a737d; }
   #toc .toc-sub .lvl-5 { padding-left: 68px; font-size: 10.5px; color: #8a939c; }
@@ -1614,6 +1943,49 @@ function buildMergedHtml(files, mermaidSrc, editable) {
     cursor: pointer;
   }
   .table-filter-bar .filter-clear:hover { background: #e6f0ff; }
+  .table-filter-bar .filter-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 0 5px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid #eaecef;
+  }
+  .table-filter-bar .filter-select-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    color: #0366d6;
+    font-size: 12px;
+    user-select: none;
+  }
+  .table-filter-bar .filter-select-all input { margin: 0; }
+  .table-filter-bar .filter-toolbar .filter-clear {
+    display: inline-block;
+    width: auto;
+    margin: 0;
+    padding: 2px 10px;
+    font-size: 12px;
+    text-align: center;
+    border: 1px solid #d1d5da;
+    border-bottom: 1px solid #d1d5da;
+    border-radius: 4px;
+    background: #fff;
+    color: #0366d6;
+    cursor: pointer;
+  }
+  .table-filter-bar .filter-toolbar .filter-clear:hover { background: #e6f0ff; }
+  .table-filter-bar .filter-search {
+    display: block;
+    width: calc(100% - 8px);
+    margin: 4px;
+    padding: 3px 6px;
+    font-size: 12px;
+    border: 1px solid #d1d5da;
+    border-radius: 4px;
+  }
   .table-filter-bar .filter-count { color: #6a737d; margin-left: auto; }
   .table-filter-bar button {
     padding: 3px 10px;
@@ -1625,6 +1997,35 @@ function buildMergedHtml(files, mermaidSrc, editable) {
     cursor: pointer;
   }
   .table-filter-bar button:hover { background: #e6f0ff; border-color: #0366d6; color: #0366d6; }
+  .table-filter-bar input[type=number] { width: 56px; padding: 2px 6px; font-size: 12px; border: 1px solid #d1d5da; border-radius: 4px; }
+  .table-filter-bar .filter-hint { color: #6a737d; }
+  .table-filter-bar .filter-head { flex-basis: 100%; }
+  .table-filter-bar .field-vis-label { margin-left: 12px; color: #444d56; font-weight: 700; font-size: 12px; }
+  .table-filter-bar .filter-reset {
+    margin-left: auto;
+    padding: 3px 14px;
+    font-size: 12px;
+    border: 1px solid #0366d6;
+    border-radius: 4px;
+    background: #0366d6;
+    color: #fff;
+    cursor: pointer;
+  }
+  .table-filter-bar .filter-reset:hover { background: #0354b0; border-color: #0354b0; }
+  .table-filter-bar .field-vis .filter-multi-trigger { min-width: 140px; }
+  .table-filter-bar .filter-body { display: flex; flex-wrap: wrap; gap: 6px 12px; flex: 1 1 auto; min-width: 0; }
+  .table-filter-bar .filter-body .filter-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    background: #fff;
+    border: 1px solid #e1e4e8;
+    border-radius: 6px;
+  }
+  .table-filter-bar .filter-body .filter-field label { color: #444d56; font-weight: 500; }
+  .table-filter-bar .filter-body .filter-field.active { background: #e8f1ff; border-color: #0366d6; }
+  .table-filter-bar .filter-body .filter-field.active label { color: #0b5cad; }
   code {
     background: #f4f4f4;
     padding: 1px 4px;
@@ -1746,7 +2147,7 @@ function buildMergedHtml(files, mermaidSrc, editable) {
     margin: 20mm;
   }
   @media print {
-    #sidebar, #tab-bar, #sidebar-resizer, #zoom-toolbar, #expand-btn, #collapse-btn, #lightbox { display: none !important; }
+    #sidebar, #tab-bar, #sidebar-resizer, #zoom-toolbar, #expand-btn, #collapse-btn, #lightbox, .table-filter-bar { display: none !important; }
     #main { margin-left: 0 !important; max-width: 100% !important; }
     #content { zoom: 1 !important; padding: 20px !important; max-width: 100% !important; }
     .doc-section { display: block !important; }
@@ -1987,6 +2388,12 @@ ${sectionsHtml}
         a.addEventListener('click', function(e) {
           e.preventDefault();
           switchTo(docIdx);
+          // 立即高亮点击项并展开其祖先，并短暂锁定高亮，避免平滑滚动中被 scroll 监听覆盖到父级/同级
+          clickLockDoc = docIdx; clickLockTarget = node.heading.id; clickLockUntil = Date.now() + 1600;
+          document.querySelectorAll('#toc a[data-target]').forEach(function(x) {
+            x.classList.toggle('active', Number(x.getAttribute('data-doc-idx')) === docIdx && x.getAttribute('data-target') === node.heading.id);
+          });
+          expandTocAncestors(a);
           setTimeout(function() { scrollToTarget(node.heading); }, 30);
         });
 
@@ -2059,23 +2466,52 @@ ${sectionsHtml}
       return sec ? sec.querySelectorAll('.doc-body h1, .doc-body h2, .doc-body h3, .doc-body h4, .doc-body h5, .doc-body h6') : [];
     }
 
+    var clickLockDoc = -1, clickLockTarget = null, clickLockUntil = 0; // 点击跳转时短暂锁定高亮
+    function expandTocAncestors(el) {
+      var p = el;
+      while (p && p.nodeType === 1) {
+        if (p.classList && p.classList.contains('toc-item') && p.classList.contains('collapsed')) {
+          p.classList.remove('collapsed');
+          var t = p.querySelector('.toc-row > .toc-toggle');
+          if (t) t.textContent = '▾';
+        }
+        p = p.parentElement;
+      }
+    }
+
     function updateActiveToc() {
       // 高亮当前文件的文件名（tab ↔ 侧栏联动）
       document.querySelectorAll('#toc .toc-file').forEach(function(a) {
         a.classList.toggle('active', Number(a.getAttribute('data-doc-idx')) === active);
       });
-      // 高亮当前标题
-      var headings = currentHeadings();
-      var idx = -1;
-      var offset = 120;
-      for (var i = 0; i < headings.length; i++) {
-        if (headings[i].getBoundingClientRect().top - offset <= 0) idx = i; else break;
+      // 高亮当前标题（滚动到底部时末尾标题无法越过 offset 线，直接取最后一个标题）
+      var locked = clickLockTarget != null && clickLockDoc === active && Date.now() < clickLockUntil;
+      var activeTarget = null;
+      if (locked) {
+        activeTarget = clickLockTarget;
+      } else {
+        var headings = currentHeadings();
+        var idx = -1;
+        var offset = 0;
+        var scrollEl = document.scrollingElement || document.documentElement;
+        var fullH = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, scrollEl.scrollHeight);
+        var scrolled = window.pageYOffset || scrollEl.scrollTop || document.documentElement.scrollTop || 0;
+        if (headings.length && fullH > window.innerHeight + 2 && scrolled + window.innerHeight >= fullH - 2) {
+          idx = headings.length - 1;
+        } else {
+          for (var i = 0; i < headings.length; i++) {
+            if (headings[i].getBoundingClientRect().top - offset <= 0) idx = i; else break;
+          }
+        }
+        activeTarget = (idx >= 0 && headings[idx]) ? headings[idx].id : null;
       }
-      var activeTarget = (idx >= 0 && headings[idx]) ? headings[idx].id : null;
+      var activeEl = null;
       document.querySelectorAll('#toc a[data-target]').forEach(function(a) {
         var isActive = Number(a.getAttribute('data-doc-idx')) === active && a.getAttribute('data-target') === activeTarget;
         a.classList.toggle('active', isActive);
+        if (isActive) activeEl = a;
       });
+      if (activeEl) expandTocAncestors(activeEl);
     }
 
     var progressBar = document.getElementById('progress-bar');
@@ -2395,132 +2831,378 @@ ${sectionsHtml}
           prev.remove();
           prev = table.previousElementSibling;
         }
+        // 冻结列宽：筛选隐藏行后浏览器会按剩余行重算列宽，导致表头与数据错位；
+        // 用 <colgroup> + table-layout:fixed 固定每列初始宽度（取单元格最多的行作参考，按百分比换算铺满 100%）。
+        // colgroup 的百分比列宽同时供「字段显示/隐藏」按列隐藏使用
+        if (!table.querySelector('colgroup')) {
+          var refRow = null, maxCells = 0;
+          for (var rr = 0; rr < table.rows.length; rr++) {
+            if (table.rows[rr].cells.length > maxCells) { maxCells = table.rows[rr].cells.length; refRow = table.rows[rr]; }
+          }
+          if (refRow && maxCells > 0) {
+            var widths = [];
+            var total = 0;
+            for (var cc = 0; cc < maxCells; cc++) {
+              var w = refRow.cells[cc] ? refRow.cells[cc].getBoundingClientRect().width : 0;
+              widths.push(w);
+              total += w;
+            }
+            var colgroup = document.createElement('colgroup');
+            for (var cc = 0; cc < maxCells; cc++) {
+              var col = document.createElement('col');
+              if (total > 0 && widths[cc] > 0) {
+                col.style.width = (widths[cc] / total * 100).toFixed(2) + '%';
+                col.setAttribute('data-orig-w', (widths[cc] / total * 100).toFixed(2));
+              }
+              colgroup.appendChild(col);
+            }
+            table.style.tableLayout = 'fixed';
+            table.style.width = '100%';
+            table.insertBefore(colgroup, table.firstChild);
+          }
+        }
         var meta;
         try { meta = JSON.parse(table.getAttribute('data-filter-meta')); } catch (e) { return; }
         if (!meta || !meta.cols || !meta.cols.length) return;
-        var cols = meta.cols;
-        var labels = (meta.labels && meta.labels.length === cols.length) ? meta.labels : cols.map(function(c) { return '列' + (c + 1); });
 
-        // 数据行 = 带首个筛选列 data-f 属性的 <tr>（表头/前置标题行不参与筛选）
-        var firstKey = 'data-f' + cols[0];
-        var dataRows = Array.prototype.filter.call(table.rows, function(tr) { return tr.hasAttribute(firstKey); });
+        // 表格总列数：取任意行上最大的 data-f 下标 + 1（现在所有行都带全列 data-f）
+        var colCount = 0;
+        for (var r0 = 0; r0 < table.rows.length; r0++) {
+          var attrs = table.rows[r0].attributes;
+          for (var a = 0; a < attrs.length; a++) {
+            if (attrs[a].name.indexOf('data-f') === 0) {
+              var ci = parseInt(attrs[a].name.slice(6), 10);
+              if (!isNaN(ci) && ci + 1 > colCount) colCount = ci + 1;
+            }
+          }
+        }
+        if (!colCount) return;
+        function cellText(r, c) { return (table.rows[r].getAttribute('data-f' + c) || '').trim(); }
+        // 标题行字段名过长时仅显示前 15 个字，其余用省略号（完整字段名放在 title 悬浮提示）
+        function truncateLabel(s) { return s.length > 15 ? s.slice(0, 15) + '……' : s; }
 
-        var optionSets = cols.map(function() { return {}; });
-        dataRows.forEach(function(tr) {
-          cols.forEach(function(col, i) {
-            var v = (tr.getAttribute('data-f' + col) || '').trim();
-            if (v) optionSets[i][v] = true;
-          });
-        });
+        // 默认标题行 = 第 1 行（用户可手动调整）
+        var defaultHeader = 1;
 
         var bar = document.createElement('div');
         bar.className = 'table-filter-bar';
 
-        var multis = [];
-        cols.forEach(function(col, i) {
-          var field = document.createElement('span');
-          field.className = 'filter-field';
-          var lab = document.createElement('label');
-          lab.textContent = labels[i] + '：';
+        var headWrap = document.createElement('span');
+        headWrap.className = 'filter-field filter-head';
+        var headLab = document.createElement('label');
+        var headTitle = document.createElement('b');
+        headTitle.textContent = '标题行';
+        headLab.appendChild(headTitle);
+        headLab.appendChild(document.createTextNode('（可修改标题行）：'));
+        var headInput = document.createElement('input');
+        headInput.type = 'number';
+        headInput.min = 1;
+        headInput.max = table.rows.length;
+        headInput.value = defaultHeader;
+        headInput.title = '指定作为字段名的表头行；标题行及以上冻结，不参与筛选';
+        var headHint = document.createElement('span');
+        headHint.className = 'filter-hint';
+        headWrap.appendChild(headLab);
+        headWrap.appendChild(headInput);
+        headWrap.appendChild(headHint);
+        bar.appendChild(headWrap);
 
-          var multi = document.createElement('span');
-          multi.className = 'filter-multi';
+        var body = document.createElement('span');
+        body.className = 'filter-body';
+        bar.appendChild(body);
 
-          var trigger = document.createElement('span');
-          trigger.className = 'filter-multi-trigger';
-          trigger.textContent = '全部';
+        // 字段显示/隐藏控件：勾选控制对应表格列的显示/隐藏
+        var fieldVisWrap = document.createElement('span');
+        fieldVisWrap.className = 'filter-multi field-vis';
+        var fieldVisLabel = document.createElement('label');
+        fieldVisLabel.className = 'field-vis-label';
+        fieldVisLabel.textContent = '字段：';
+        var fieldVisTrigger = document.createElement('span');
+        fieldVisTrigger.className = 'filter-multi-trigger';
+        fieldVisTrigger.textContent = '全部显示';
+        var fieldVisPanel = document.createElement('span');
+        fieldVisPanel.className = 'filter-multi-panel';
+        fieldVisWrap.appendChild(fieldVisTrigger);
+        fieldVisWrap.appendChild(fieldVisPanel);
+        headWrap.appendChild(fieldVisLabel);
+        headWrap.appendChild(fieldVisWrap);
+        fieldVisTrigger.addEventListener('click', function(e) {
+          e.stopPropagation();
+          var isOpen = fieldVisWrap.classList.contains('open');
+          document.querySelectorAll('.filter-multi.open').forEach(function(x) { x.classList.remove('open'); });
+          if (!isOpen) fieldVisWrap.classList.add('open');
+        });
+        fieldVisPanel.addEventListener('click', function(e) { e.stopPropagation(); });
 
-          var panel = document.createElement('span');
-          panel.className = 'filter-multi-panel';
+        var countEl = document.createElement('span');
+        countEl.className = 'filter-count';
+        var resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'filter-reset';
+        resetBtn.textContent = '筛选项重置';
 
-          var clearBtn = document.createElement('button');
-          clearBtn.type = 'button';
-          clearBtn.className = 'filter-clear';
-          clearBtn.textContent = '清空';
-          panel.appendChild(clearBtn);
+        var state = { cols: [], labels: [], dataRows: [], multis: [] };
+        var EMPTY_VALUE = '__empty__';
+        var EMPTY_LABEL = '（空）';
 
-          var checkboxes = [];
-          var vals = Object.keys(optionSets[i]);
-          vals.sort(function(a, b) {
-            var na = Number(a), nb = Number(b);
-            if (!isNaN(na) && !isNaN(nb)) return na - nb;
-            return String(a).localeCompare(String(b), 'zh-CN');
+        function apply() {
+          var shown = 0;
+          state.dataRows.forEach(function(tr) {
+            var match = true;
+            for (var i = 0; i < state.multis.length; i++) {
+              var m = state.multis[i];
+              var activeVals = m.checkboxes.filter(function(cb) { return cb.checked; }).map(function(cb) { return cb.value; });
+              if (!activeVals.length) continue;
+              var v = (tr.getAttribute('data-f' + m.col) || '').trim();
+              if (v === '') v = EMPTY_VALUE;
+              if (activeVals.indexOf(v) === -1) { match = false; break; }
+            }
+            tr.style.visibility = match ? '' : 'collapse';
+            if (match) shown++;
           });
-          vals.forEach(function(v) {
+          countEl.textContent = '共 ' + shown + ' 条';
+          state.multis.forEach(function(m) {
+            var n = m.checkboxes.filter(function(cb) { return cb.checked; }).length;
+            m.trigger.textContent = n === 0 ? '全部' : '已选 ' + n + ' 项';
+            if (m.field) m.field.classList.toggle('active', n > 0);
+            if (m.selectAllCb) {
+              m.selectAllCb.checked = m.checkboxes.length > 0 && m.checkboxes.every(function(cb) { return cb.checked; });
+            }
+          });
+        }
+
+        function rebuild() {
+          // 先全部显示，避免上一次筛选把某行隐藏后、该行落到标题行以上却仍是隐藏态
+          for (var rr = 0; rr < table.rows.length; rr++) table.rows[rr].style.visibility = '';
+
+          var h = parseInt(headInput.value, 10);
+          if (isNaN(h)) h = defaultHeader;
+          h = Math.max(1, Math.min(table.rows.length, h));
+          headInput.value = h;
+          var headerRow = h - 1;
+
+          // 标题行非空单元格 → 筛选列 + 选项名
+          var cols = [], labels = [];
+          for (var c = 0; c < colCount; c++) {
+            var t = cellText(headerRow, c);
+            if (t) { cols.push(c); labels.push(t); }
+          }
+          if (cols.length > 25) { cols.length = 25; labels.length = 25; }
+
+          // 数据行 = 标题行以下；标题行及以上冻结（始终显示，不参与筛选）
+          var dataRows = [];
+          for (var r = headerRow + 1; r < table.rows.length; r++) dataRows.push(table.rows[r]);
+
+          var optionSets = cols.map(function() { return {}; });
+          dataRows.forEach(function(tr) {
+            cols.forEach(function(col, i) {
+              var v = (tr.getAttribute('data-f' + col) || '').trim();
+              optionSets[i][v || EMPTY_VALUE] = true;
+            });
+          });
+
+          state.cols = cols;
+          state.labels = labels;
+          state.dataRows = dataRows;
+          state.multis = [];
+
+          body.innerHTML = '';
+          cols.forEach(function(col, i) {
+            var field = document.createElement('span');
+            field.className = 'filter-field';
+            var lab = document.createElement('label');
+            var disp = truncateLabel(labels[i]);
+            lab.textContent = disp + '：';
+            if (disp !== labels[i]) lab.title = labels[i];
+
+            var multi = document.createElement('span');
+            multi.className = 'filter-multi';
+
+            var trigger = document.createElement('span');
+            trigger.className = 'filter-multi-trigger';
+            trigger.textContent = '全部';
+
+            var panel = document.createElement('span');
+            panel.className = 'filter-multi-panel';
+
+            var toolbar = document.createElement('div');
+            toolbar.className = 'filter-toolbar';
+
+            var selectAllLabel = document.createElement('label');
+            selectAllLabel.className = 'filter-select-all';
+            var selectAllCb = document.createElement('input');
+            selectAllCb.type = 'checkbox';
+            selectAllLabel.appendChild(selectAllCb);
+            selectAllLabel.appendChild(document.createTextNode(' 全选'));
+
+            var clearBtn = document.createElement('button');
+            clearBtn.type = 'button';
+            clearBtn.className = 'filter-clear';
+            clearBtn.textContent = '清空';
+
+            toolbar.appendChild(selectAllLabel);
+            toolbar.appendChild(clearBtn);
+            panel.appendChild(toolbar);
+
+            var searchInput = document.createElement('input');
+            searchInput.type = 'text';
+            searchInput.className = 'filter-search';
+            searchInput.placeholder = '搜索…';
+            panel.appendChild(searchInput);
+
+            var checkboxes = [];
+            var vals = Object.keys(optionSets[i]);
+            vals.sort(function(a, b) {
+              var na = Number(a), nb = Number(b);
+              if (!isNaN(na) && !isNaN(nb)) return na - nb;
+              return String(a).localeCompare(String(b), 'zh-CN');
+            });
+            vals.forEach(function(v) {
+              var opt = document.createElement('label');
+              opt.className = 'filter-opt';
+              var cb = document.createElement('input');
+              cb.type = 'checkbox';
+              cb.value = v;
+              opt.appendChild(cb);
+              opt.appendChild(document.createTextNode(' ' + (v === EMPTY_VALUE ? EMPTY_LABEL : v)));
+              panel.appendChild(opt);
+              checkboxes.push(cb);
+            });
+
+            multi.appendChild(trigger);
+            multi.appendChild(panel);
+            field.appendChild(lab);
+            field.appendChild(multi);
+            body.appendChild(field);
+            state.multis.push({ col: col, field: field, multi: multi, trigger: trigger, panel: panel, checkboxes: checkboxes, selectAllCb: selectAllCb, clearBtn: clearBtn, searchInput: searchInput });
+          });
+
+          // 字段显示/隐藏勾选（默认全显示，控制表格列的显示/隐藏）
+          function refreshColumnWidths() {
+            var colgroup = table.querySelector('colgroup');
+            if (!colgroup) return;
+            var total = 0;
+            var visCols = [];
+            for (var c = 0; c < colgroup.children.length; c++) {
+              var cc = colgroup.children[c];
+              if (cc.style.visibility === 'collapse') continue;
+              var p = parseFloat(cc.getAttribute('data-orig-w')) || 0;
+              visCols.push(cc);
+              total += p;
+            }
+            if (!visCols.length) return;
+            visCols.forEach(function(cc) {
+              var p = parseFloat(cc.getAttribute('data-orig-w')) || 0;
+              cc.style.width = (total > 0 ? (p / total * 100) : (100 / visCols.length)).toFixed(2) + '%';
+            });
+          }
+          function setColumnVisible(col, visible) {
+            var colgroup = table.querySelector('colgroup');
+            if (colgroup && colgroup.children[col]) {
+              colgroup.children[col].style.visibility = visible ? '' : 'collapse';
+              refreshColumnWidths();
+            } else {
+              for (var rr = 0; rr < table.rows.length; rr++) {
+                var cell = table.rows[rr].cells[col];
+                if (cell) cell.style.display = visible ? '' : 'none';
+              }
+            }
+          }
+          fieldVisPanel.innerHTML = '';
+          var visToolbar = document.createElement('div');
+          visToolbar.className = 'filter-toolbar';
+          var visSelectAllLabel = document.createElement('label');
+          visSelectAllLabel.className = 'filter-select-all';
+          var visSelectAllCb = document.createElement('input');
+          visSelectAllCb.type = 'checkbox';
+          visSelectAllCb.checked = true;
+          visSelectAllLabel.appendChild(visSelectAllCb);
+          visSelectAllLabel.appendChild(document.createTextNode(' 全选'));
+          var visClearBtn = document.createElement('button');
+          visClearBtn.type = 'button';
+          visClearBtn.className = 'filter-clear';
+          visClearBtn.textContent = '清空';
+          visToolbar.appendChild(visSelectAllLabel);
+          visToolbar.appendChild(visClearBtn);
+          fieldVisPanel.appendChild(visToolbar);
+          var visCbs = [];
+          function updateVisSelectAll() {
+            visSelectAllCb.checked = visCbs.length > 0 && visCbs.every(function(cb) { return cb.checked; });
+          }
+          cols.forEach(function(col, i) {
             var opt = document.createElement('label');
             opt.className = 'filter-opt';
             var cb = document.createElement('input');
             cb.type = 'checkbox';
-            cb.value = v;
+            cb.checked = true;
             opt.appendChild(cb);
-            opt.appendChild(document.createTextNode(' ' + v));
-            panel.appendChild(opt);
-            checkboxes.push(cb);
+            opt.appendChild(document.createTextNode(' ' + labels[i]));
+            fieldVisPanel.appendChild(opt);
+            visCbs.push(cb);
+            cb.addEventListener('change', function() {
+              setColumnVisible(col, cb.checked);
+              updateVisSelectAll();
+            });
+          });
+          visSelectAllCb.addEventListener('change', function() {
+            var checked = visSelectAllCb.checked;
+            visCbs.forEach(function(cb) { cb.checked = checked; });
+            cols.forEach(function(col) { setColumnVisible(col, checked); });
+          });
+          visClearBtn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            visCbs.forEach(function(cb) { cb.checked = true; });
+            cols.forEach(function(col) { setColumnVisible(col, true); });
+            updateVisSelectAll();
           });
 
-          multi.appendChild(trigger);
-          multi.appendChild(panel);
-          field.appendChild(lab);
-          field.appendChild(multi);
-          bar.appendChild(field);
-          multis.push({ col: col, multi: multi, trigger: trigger, panel: panel, checkboxes: checkboxes, clearBtn: clearBtn });
-        });
+          headHint.textContent = '第 ' + h + ' 行及以上冻结';
+          countEl.textContent = '共 ' + dataRows.length + ' 条';
 
-        var countEl = document.createElement('span');
-        countEl.className = 'filter-count';
-        countEl.textContent = '共 ' + dataRows.length + ' 条';
-
-        var resetBtn = document.createElement('button');
-        resetBtn.type = 'button';
-        resetBtn.textContent = '重置';
-
-        bar.appendChild(resetBtn);
-        bar.appendChild(countEl);
-
-        function apply() {
-          var shown = 0;
-          dataRows.forEach(function(tr) {
-            var match = true;
-            for (var i = 0; i < multis.length; i++) {
-              var m = multis[i];
-              var activeVals = m.checkboxes.filter(function(cb) { return cb.checked; }).map(function(cb) { return cb.value; });
-              if (!activeVals.length) continue;
-              var v = (tr.getAttribute('data-f' + m.col) || '').trim();
-              if (activeVals.indexOf(v) === -1) { match = false; break; }
-            }
-            tr.style.display = match ? '' : 'none';
-            if (match) shown++;
+          state.multis.forEach(function(m) {
+            m.trigger.addEventListener('click', function(e) {
+              e.stopPropagation();
+              var isOpen = m.multi.classList.contains('open');
+              document.querySelectorAll('.filter-multi.open').forEach(function(x) { x.classList.remove('open'); });
+              if (!isOpen) m.multi.classList.add('open');
+            });
+            m.panel.addEventListener('click', function(e) { e.stopPropagation(); });
+            m.checkboxes.forEach(function(cb) { cb.addEventListener('change', apply); });
+            m.searchInput.addEventListener('input', function() {
+              var q = m.searchInput.value.trim().toLowerCase();
+              m.checkboxes.forEach(function(cb) {
+                var opt = cb.parentElement;
+                opt.style.display = (q === '' || cb.value.toLowerCase().indexOf(q) !== -1) ? '' : 'none';
+              });
+            });
+            m.selectAllCb.addEventListener('change', function() {
+              var checked = m.selectAllCb.checked;
+              m.checkboxes.forEach(function(cb) { cb.checked = checked; });
+              apply();
+            });
+            m.clearBtn.addEventListener('click', function(e) {
+              e.stopPropagation();
+              m.checkboxes.forEach(function(cb) { cb.checked = false; });
+              apply();
+            });
           });
-          countEl.textContent = '共 ' + shown + ' 条';
-          multis.forEach(function(m) {
-            var n = m.checkboxes.filter(function(cb) { return cb.checked; }).length;
-            m.trigger.textContent = n === 0 ? '全部' : '已选 ' + n + ' 项';
-          });
+
+          apply();
         }
 
-        multis.forEach(function(m) {
-          m.trigger.addEventListener('click', function(e) {
-            e.stopPropagation();
-            var isOpen = m.multi.classList.contains('open');
-            document.querySelectorAll('.filter-multi.open').forEach(function(x) { x.classList.remove('open'); });
-            if (!isOpen) m.multi.classList.add('open');
-          });
-          m.panel.addEventListener('click', function(e) { e.stopPropagation(); });
-          m.checkboxes.forEach(function(cb) { cb.addEventListener('change', apply); });
-          m.clearBtn.addEventListener('click', function(e) {
-            e.stopPropagation();
-            m.checkboxes.forEach(function(cb) { cb.checked = false; });
-            apply();
-          });
-        });
         resetBtn.addEventListener('click', function() {
-          multis.forEach(function(m) {
+          state.multis.forEach(function(m) {
             m.checkboxes.forEach(function(cb) { cb.checked = false; });
           });
           apply();
         });
+        headInput.addEventListener('change', rebuild);
 
+        headWrap.appendChild(resetBtn);
+        bar.appendChild(countEl);
         table.parentNode.insertBefore(bar, table);
+
+        rebuild();
       });
     }
     if (document.readyState === 'loading') {

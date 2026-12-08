@@ -839,6 +839,20 @@
     </div>
     <div class="help-body">
       <h2>最新更新</h2>
+      <p><b>新增功能</b></p>
+      <ul>
+        <li><b>表格标题行可指定</b>：Word → HTML 表格筛选栏新增「标题行」输入框（默认自动识别），可手动调整作为字段名的表头行；筛选选项值跟随标题行，标题行及以上冻结、不参与筛选</li>
+        <li><b>筛选字段「全选 / 清空」</b>：每个筛选下拉顶部新增「全选」勾选框与「清空」按钮，可一键全选或清空该字段</li>
+        <li><b>已设筛选字段高亮</b>：勾选了筛选值的字段卡片背景、边框、字段名变蓝高亮，一眼看出哪些字段正在筛选</li>
+        <li><b>字段名过长截断</b>：标题行字段名超过 15 个字时显示前 15 字 + ……，完整字段名悬浮提示</li>
+      </ul>
+      <p><b>BUG 修复</b></p>
+      <ul>
+        <li><b>合并单元格表格筛选错位</b>：可筛选表含纵向 / 横向合并单元格（如 RTM 列跨多行合并）时，自动展开为逐行重复值，筛选结果不再只覆盖部分行导致错位</li>
+        <li><b>标题字号层级</b>：修复第 7 / 8 级标题被当成普通段落、字号大于父级的问题；修复目录一级标题字号小于二级的问题，现按层级递减</li>
+        <li><b>导航高亮更精准</b>：点击目录立即高亮并锁定；滚动时按页面顶部内容所属标题高亮，不再跳到父级 / 同级 / 子级</li>
+        <li><b>PDF 不再打印筛选栏</b>：Word → PDF 不再带出「标题行 + 筛选项」等 HTML 独有内容</li>
+      </ul>
       <p><b>合并 HTML 目录层级折叠 / 切换联动</b></p>
       <ul>
         <li><b>目录按层级折叠/展开</b>：合并导出 HTML 的左侧目录支持按文件分组、按标题层级折叠（标题旁 ▾/▸ 箭头 + 顶部「收起/展开」按钮），长文档目录更清爽</li>
@@ -3255,16 +3269,9 @@
   const bgPickerGrid = document.getElementById('bgPickerGrid');
   const bgPickerCustom = document.getElementById('bgPickerCustom');
 
-  // 内置背景列表（相对于 renderer 目录）
+  // 内置背景列表（相对于 renderer 目录）；只保留一张以减小安装包体积
   const BUILTIN_BGS = [
     'builtin-bg/星空.webp',
-    'builtin-bg/小王子插画1.webp@watermark=0',
-    'builtin-bg/小王子插画2.webp@watermark=0',
-    'builtin-bg/小王子插画3.webp@watermark=0',
-    'builtin-bg/小王子插画4.webp@watermark=0',
-    'builtin-bg/小王子插画5.jpg',
-    'builtin-bg/小王子插画6.jpg',
-    'builtin-bg/小王子插画7.jpg',
   ];
   const DEFAULT_BG = 'bg.webp';
 

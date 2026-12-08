@@ -765,7 +765,7 @@ async function renderParagraph(pNode, ctx) {
     const pStyle = findChild(pPr, 'pStyle');
     if (pStyle) {
       const v = attr(pStyle, '@_val');
-      const lvl = /^[1-6]$/.test(v) ? parseInt(v, 10) : 0;
+      const lvl = /^[1-9]$/.test(v) ? Math.min(parseInt(v, 10), 6) : 0;
       if (lvl) {
         const text = (await renderInlines(kids, ctx)).trim();
         if (!text) return '';
@@ -1153,7 +1153,7 @@ async function renderCalloutHtml(tc, ctx) {
         const pStyle = findChild(pPr, 'pStyle');
         if (pStyle) {
           const v = attr(pStyle, '@_val');
-          const lvl = /^[1-6]$/.test(v) ? parseInt(v, 10) : 0;
+          const lvl = /^[1-9]$/.test(v) ? Math.min(parseInt(v, 10), 6) : 0;
           if (lvl) {
             closeAll();
             const text = (await renderHtmlInlines(kids, ctx)).trim();
@@ -1237,11 +1237,16 @@ async function renderHtmlTable(tblNode, ctx) {
     }
   }
 
-  // 标题行 = 第一行所有列均非空、且至少含 2 个不同字段名（跳过整行合并的单值标题行）
+  // 标题行识别：优先取「所有列非空且各列字段名互不相同」的字段标题行（跳过整行合并的单值标题行、
+  // 以及含横向合并单元格的分组标题行）；若无全不重复的行（单层表头含合并单元格），
+  // 退回到「至少含 2 个不同字段名」的第一行，避免漏掉可筛选的表。
   let headerIdx = -1;
   for (let r = 0; r < grid.length; r++) {
-    if (grid[r].every((v) => v !== '')) {
-      if (new Set(grid[r]).size >= 2) { headerIdx = r; break; }
+    if (grid[r].every((v) => v !== '') && new Set(grid[r]).size === grid[r].length) { headerIdx = r; break; }
+  }
+  if (headerIdx < 0) {
+    for (let r = 0; r < grid.length; r++) {
+      if (grid[r].every((v) => v !== '') && new Set(grid[r]).size >= 2) { headerIdx = r; break; }
     }
   }
 
@@ -1264,18 +1269,17 @@ async function renderHtmlTable(tblNode, ctx) {
   if (filterCols.length > 25) { filterCols.length = 25; filterLabels.length = 25; }
   const dataRowCount = headerIdx >= 0 ? grid.length - headerIdx - 1 : 0;
   const filterable = ctx.filterable !== false && dataRowCount > 15 && filterCols.length > 0;
-
   const tableAttrs = [];
   if (filterable) {
     tableAttrs.push('data-filterable="1"');
-    tableAttrs.push(`data-filter-meta='${escapeHtml(JSON.stringify({ cols: filterCols, labels: filterLabels }))}'`);
+    tableAttrs.push(`data-filter-meta='${escapeHtml(JSON.stringify({ cols: filterCols, labels: filterLabels, headerIdx: headerIdx }))}'`);
   }
 
   const out = [tableAttrs.length ? `<table ${tableAttrs.join(' ')}>` : '<table>'];
   for (let r = 0; r < rows.length; r++) {
     const rowAttrs = [];
-    if (filterable && r > headerIdx) {
-      for (const col of filterCols) rowAttrs.push(`data-f${col}="${escapeHtml(grid[r][col])}"`);
+    if (filterable) {
+      for (let col = 0; col < W; col++) rowAttrs.push(`data-f${col}="${escapeHtml(grid[r][col])}"`);
     }
     out.push(rowAttrs.length ? `<tr ${rowAttrs.join(' ')}>` : '<tr>');
     for (const cell of rows[r]) {
@@ -1287,6 +1291,13 @@ async function renderHtmlTable(tblNode, ctx) {
       if (rowspan > 1) attrs.push(`rowspan="${rowspan}"`);
       attrs.push(`style="${tdStyle(cell.fill, '')}"`);
       out.push(`<td ${attrs.join(' ')}>${cell.html || '&nbsp;'}</td>`);
+    }
+    // 补齐列数：Word 表格可能出现行间列数不一致（如上方是修订记录 4 列、下方是数据表 5 列），
+    // 补空单元格使每行列数一致，避免浏览器渲染错位
+    {
+      let coverage = 0;
+      for (const cell of rows[r]) coverage = Math.max(coverage, cell.start + cell.colspan);
+      if (coverage < W) out.push(`<td colspan="${W - coverage}" style="${tdStyle('', '')}">&nbsp;</td>`);
     }
     out.push('</tr>');
   }
@@ -1446,11 +1457,16 @@ function renderXlsxHtmlTable(rows, merges, allowFilter) {
     }
   }
 
-  // 标题行 = 第一行所有列均非空、且至少含 2 个不同字段名（跳过整行合并的单值标题行）
+  // 标题行识别：优先取「所有列非空且各列字段名互不相同」的字段标题行（跳过整行合并的单值标题行、
+  // 以及含横向合并单元格的分组标题行）；若无全不重复的行（单层表头含合并单元格），
+  // 退回到「至少含 2 个不同字段名」的第一行，避免漏掉可筛选的表。
   let headerIdx = -1;
   for (let r = 0; r < H; r++) {
-    if (grid[r].every((v) => v !== '')) {
-      if (new Set(grid[r]).size >= 2) { headerIdx = r; break; }
+    if (grid[r].every((v) => v !== '') && new Set(grid[r]).size === grid[r].length) { headerIdx = r; break; }
+  }
+  if (headerIdx < 0) {
+    for (let r = 0; r < H; r++) {
+      if (grid[r].every((v) => v !== '') && new Set(grid[r]).size >= 2) { headerIdx = r; break; }
     }
   }
 
@@ -1473,18 +1489,17 @@ function renderXlsxHtmlTable(rows, merges, allowFilter) {
   if (filterCols.length > 25) { filterCols.length = 25; filterLabels.length = 25; }
   const dataRowCount = headerIdx >= 0 ? H - headerIdx - 1 : 0;
   const filterable = allowFilter !== false && dataRowCount > 15 && filterCols.length > 0;
-
   const tableAttrs = [];
   if (filterable) {
     tableAttrs.push('data-filterable="1"');
-    tableAttrs.push(`data-filter-meta='${escapeHtml(JSON.stringify({ cols: filterCols, labels: filterLabels }))}'`);
+    tableAttrs.push(`data-filter-meta='${escapeHtml(JSON.stringify({ cols: filterCols, labels: filterLabels, headerIdx: headerIdx }))}'`);
   }
 
   const lines = [tableAttrs.length ? `<table ${tableAttrs.join(' ')}>` : '<table>'];
   for (let r = 0; r < H; r++) {
     const rowAttrs = [];
-    if (filterable && r > headerIdx) {
-      for (const col of filterCols) rowAttrs.push(`data-f${col}="${escapeHtml(grid[r][col])}"`);
+    if (filterable) {
+      for (let col = 0; col < W; col++) rowAttrs.push(`data-f${col}="${escapeHtml(grid[r][col])}"`);
     }
     lines.push(rowAttrs.length ? `<tr ${rowAttrs.join(' ')}>` : '<tr>');
     for (let c = 0; c < W; c++) {
