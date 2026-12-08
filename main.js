@@ -1,4 +1,6 @@
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+// 提高主进程 V8 堆上限，避免合并多图 Word/PDF 时内存溢出（Electron 默认堆上限较低，约 2GB）
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=8192');
 const path = require('path');
 const fs = require('fs');
 const { PDFDocument, PDFName, PDFArray, PDFDict, PDFHexString, PDFNull, PDFNumber } = require('pdf-lib');
@@ -717,9 +719,11 @@ function mergeMarkdown(files) {
 
 // 导出：多个 markdown 自上而下合并为 PDF
 ipcMain.handle('convert-merge-pdf', async (event, { files, filename }) => {
-  const mergedMd = mergeMarkdown(files);
-  const html = buildHtml(mergedMd, '');
+  let mergedMd = mergeMarkdown(files);
+  let html = buildHtml(mergedMd, '');
   const headings = extractHeadings(mergedMd);
+  const useA3 = hasWideTable(mergedMd);
+  mergedMd = null; // 释放大字符串，降低后续渲染峰值内存
 
   const hidden = new BrowserWindow({
     show: false,
@@ -728,6 +732,7 @@ ipcMain.handle('convert-merge-pdf', async (event, { files, filename }) => {
 
   try {
     await loadHtmlIntoWindow(hidden, html);
+    html = null; // 窗口已加载，释放 HTML 大字符串
 
     await hidden.webContents.executeJavaScript(`
       new Promise((resolve) => {
@@ -758,7 +763,7 @@ ipcMain.handle('convert-merge-pdf', async (event, { files, filename }) => {
     `);
 
     const pdfBuffer = await hidden.webContents.printToPDF({
-      pageSize: hasWideTable(mergedMd) ? 'A3' : 'A4',
+      pageSize: useA3 ? 'A3' : 'A4',
       marginType: 'default',
       printBackground: true
     });
@@ -784,9 +789,10 @@ ipcMain.handle('convert-merge-pdf', async (event, { files, filename }) => {
 // 导出：多个 markdown 自上而下合并为 Word
 ipcMain.handle('convert-merge-word', async (event, { files, filename }) => {
   try {
-    const mergedMd = mergeMarkdown(files);
+    let mergedMd = mergeMarkdown(files);
     const mermaidImages = await renderMermaidToPngs(mergedMd);
     const doc = buildDocx(mergedMd, mermaidImages, '');
+    mergedMd = null; // 释放大字符串，降低 Packer 序列化时的峰值内存
 
     const baseName = (filename || '合并文档').replace(/\.[^.]+$/, '');
     const { filePath, canceled } = await dialog.showSaveDialog({

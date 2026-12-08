@@ -234,12 +234,12 @@ function buildHtml(mdContent, basedir, mermaidSrc) {
     flex: 0 0 18px;
     text-align: center;
     cursor: pointer;
-    color: #8b949e;
-    font-size: 11px;
+    color: #0366d6;
+    font-size: 12px;
     line-height: 1;
     user-select: none;
   }
-  .toc-toggle:hover { color: #0366d6; }
+  .toc-toggle:hover { color: #0b5cad; }
   .toc-toggle.leaf { visibility: hidden; cursor: default; }
   .toc-children { list-style: none; padding: 0 0 0 16px; margin: 0; }
   .toc-item.collapsed > .toc-children { display: none; }
@@ -469,8 +469,8 @@ function buildHtml(mdContent, basedir, mermaidSrc) {
   #sidebar-header-top h2 { margin-bottom: 0; }
   .toc-title { display: flex; align-items: center; gap: 4px; }
   #toc-toggle-all {
-    border: none; background: transparent; color: #6a737d; cursor: pointer;
-    font-size: 11px; line-height: 1; padding: 4px 6px; border-radius: 4px;
+    border: 1px solid #d0d7de; background: #f6f8fa; color: #24292e; cursor: pointer;
+    font-size: 11px; line-height: 1; padding: 4px 8px; border-radius: 4px; white-space: nowrap;
   }
   #toc-toggle-all:hover { background: #e6e9ec; color: #0366d6; }
   #collapse-btn {
@@ -1134,6 +1134,13 @@ ${bodyHtml}
       document.querySelectorAll('table[data-filterable]').forEach(function(table) {
         if (table._mmFilterInit) return;
         table._mmFilterInit = true;
+        // 下载后再次打开的 HTML 已把运行时筛选栏内联进 DOM，先移除旧的再重新生成，
+        // 避免筛选栏/筛选项重复，并保证重新生成的筛选栏带交互事件
+        var prev = table.previousElementSibling;
+        while (prev && prev.classList && prev.classList.contains('table-filter-bar')) {
+          prev.remove();
+          prev = table.previousElementSibling;
+        }
         var meta;
         try { meta = JSON.parse(table.getAttribute('data-filter-meta')); } catch (e) { return; }
         if (!meta || !meta.cols || !meta.cols.length) return;
@@ -1405,6 +1412,12 @@ function buildMergedHtml(files, mermaidSrc, editable) {
   }
   #sidebar-header-top { display: flex; align-items: center; justify-content: space-between; }
   #sidebar-header-top h2 { margin-bottom: 0; }
+  .toc-title { display: flex; align-items: center; gap: 4px; }
+  #toc-toggle-all {
+    border: 1px solid #d0d7de; background: #f6f8fa; color: #24292e; cursor: pointer;
+    font-size: 11px; line-height: 1; padding: 4px 8px; border-radius: 4px; white-space: nowrap;
+  }
+  #toc-toggle-all:hover { background: #e6e9ec; color: #0366d6; }
   #toc-wrapper { flex: 1; overflow-y: auto; padding: 10px 0 20px; }
   #toc { list-style: none; padding: 0; margin: 0; }
   #toc .toc-group { margin: 0 0 6px; }
@@ -1443,6 +1456,28 @@ function buildMergedHtml(files, mermaidSrc, editable) {
   #toc .toc-sub .lvl-4 { padding-left: 54px; font-size: 11px; color: #6a737d; }
   #toc .toc-sub .lvl-5 { padding-left: 68px; font-size: 10.5px; color: #8a939c; }
   #toc .toc-sub .lvl-6 { padding-left: 82px; font-size: 10px; color: #a0aab4; }
+
+  /* 文件分组行 + 折叠箭头 */
+  #toc .toc-file-row { display: flex; align-items: center; }
+  #toc .toc-file-row .toc-file { flex: 1; padding-left: 2px; }
+  #toc .toc-toggle {
+    flex: none;
+    width: 18px;
+    text-align: center;
+    cursor: pointer;
+    color: #0366d6;
+    font-size: 12px;
+    user-select: none;
+    line-height: 1.4;
+  }
+  #toc .toc-toggle.leaf { visibility: hidden; }
+  #toc .toc-file.active { background: #d7e6ff; }
+  /* 标题层级树：折叠/展开 */
+  #toc .toc-item { list-style: none; }
+  #toc .toc-row { display: flex; align-items: center; }
+  #toc .toc-children { list-style: none; padding: 0; margin: 0; }
+  #toc .toc-item.collapsed > .toc-children { display: none; }
+  #toc .toc-group.collapsed > .toc-sub { display: none; }
 
   /* 主内容区 */
   #main {
@@ -1733,7 +1768,10 @@ function buildMergedHtml(files, mermaidSrc, editable) {
 <aside id="sidebar">
   <div id="sidebar-header">
     <div id="sidebar-header-top">
-      <h2>目录（汇总所有文件）</h2>
+      <div class="toc-title">
+        <h2>目录（汇总所有文件）</h2>
+        <button id="toc-toggle-all" title="全部收起" aria-label="全部收起">收起</button>
+      </div>
       <button id="collapse-btn" title="收起导航栏" aria-label="收起导航栏">«</button>
     </div>
     <div id="progress-text">阅读进度 0%</div>
@@ -1805,7 +1843,16 @@ ${sectionsHtml}
       });
       updateTabActive();
       updateActiveToc();
+      scrollTocToActive();
       updateProgress();
+    }
+
+    // 滚动侧栏到当前激活文件的目录组（tab 切换时联动定位）
+    function scrollTocToActive() {
+      var activeFile = document.querySelector('#toc .toc-file.active');
+      if (activeFile && typeof activeFile.scrollIntoView === 'function') {
+        activeFile.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
     }
 
     // 切换时只改高亮、不重建 DOM，避免重渲染打断标签的「双击」检测
@@ -1895,6 +1942,68 @@ ${sectionsHtml}
       }
     }
 
+    // 构建某文件的标题树（按标题层级嵌套，虚拟根 level=0）
+    function buildHeadingTree(headings, docIdx) {
+      var root = { level: 0, children: [] };
+      var stack = [root];
+      headings.forEach(function(h, i) {
+        if (!h.id) h.id = 'doc-' + docIdx + '-h-' + i;
+        var level = parseInt(h.tagName.substring(1), 10);
+        var node = { level: level, heading: h, children: [], li: null, toggle: null };
+        while (stack.length > 1 && stack[stack.length - 1].level >= level) stack.pop();
+        stack[stack.length - 1].children.push(node);
+        stack.push(node);
+      });
+      return root;
+    }
+
+    // 渲染标题树（带折叠箭头，逐级折叠/展开）
+    function renderHeadingTree(nodes, parentUl, docIdx) {
+      nodes.forEach(function(node) {
+        var li = document.createElement('li');
+        li.className = 'toc-item';
+        node.li = li;
+
+        var row = document.createElement('div');
+        row.className = 'toc-row';
+
+        var toggle = document.createElement('span');
+        toggle.className = 'toc-toggle' + (node.children.length ? '' : ' leaf');
+        toggle.textContent = node.children.length ? '▾' : '';
+        node.toggle = toggle;
+        if (node.children.length) {
+          toggle.addEventListener('click', function() {
+            var collapsed = li.classList.toggle('collapsed');
+            toggle.textContent = collapsed ? '▸' : '▾';
+          });
+        }
+
+        var a = document.createElement('a');
+        a.href = '#' + node.heading.id;
+        a.className = 'lvl-' + node.level;
+        a.textContent = node.heading.textContent;
+        a.setAttribute('data-doc-idx', docIdx);
+        a.setAttribute('data-target', node.heading.id);
+        a.addEventListener('click', function(e) {
+          e.preventDefault();
+          switchTo(docIdx);
+          setTimeout(function() { scrollToTarget(node.heading); }, 30);
+        });
+
+        row.appendChild(toggle);
+        row.appendChild(a);
+        li.appendChild(row);
+
+        if (node.children.length) {
+          var ul = document.createElement('ul');
+          ul.className = 'toc-children';
+          renderHeadingTree(node.children, ul, docIdx);
+          li.appendChild(ul);
+        }
+        parentUl.appendChild(li);
+      });
+    }
+
     function buildToc() {
       tocEl.innerHTML = '';
       docOrder.forEach(function(docIdx) {
@@ -1902,40 +2011,45 @@ ${sectionsHtml}
         var sec = sections[docIdx];
         var group = document.createElement('li');
         group.className = 'toc-group';
+        group.setAttribute('data-doc-idx', docIdx);
 
+        // 文件行：折叠箭头 + 文件名
+        var fileRow = document.createElement('div');
+        fileRow.className = 'toc-file-row';
+        var fileToggle = document.createElement('span');
+        fileToggle.className = 'toc-toggle';
+        fileToggle.textContent = '▾';
+        fileToggle.addEventListener('click', function(e) {
+          e.stopPropagation();
+          var collapsed = group.classList.toggle('collapsed');
+          fileToggle.textContent = collapsed ? '▸' : '▾';
+        });
         var fileA = document.createElement('a');
         fileA.className = 'toc-file';
         fileA.href = '#';
         fileA.textContent = name;
+        fileA.setAttribute('data-doc-idx', docIdx);
         fileA.addEventListener('click', function(e) {
           e.preventDefault();
           switchTo(docIdx);
           scrollToTarget(sec);
         });
-        group.appendChild(fileA);
+        fileRow.appendChild(fileToggle);
+        fileRow.appendChild(fileA);
+        group.appendChild(fileRow);
 
-        var sub = document.createElement('ul');
-        sub.className = 'toc-sub';
+        // 该文件的标题树
         var headings = sec.querySelectorAll('.doc-body h1, .doc-body h2, .doc-body h3, .doc-body h4, .doc-body h5, .doc-body h6');
-        headings.forEach(function(h, i) {
-          if (!h.id) h.id = 'doc-' + docIdx + '-h-' + i;
-          var level = parseInt(h.tagName.substring(1), 10);
-          var li = document.createElement('li');
-          var a = document.createElement('a');
-          a.href = '#' + h.id;
-          a.className = 'lvl-' + level;
-          a.textContent = h.textContent;
-          a.setAttribute('data-doc-idx', docIdx);
-          a.setAttribute('data-target', h.id);
-          a.addEventListener('click', function(e) {
-            e.preventDefault();
-            switchTo(docIdx);
-            setTimeout(function() { scrollToTarget(h); }, 30);
-          });
-          li.appendChild(a);
-          sub.appendChild(li);
-        });
-        if (headings.length > 0) group.appendChild(sub);
+        if (headings.length > 0) {
+          var sub = document.createElement('ul');
+          sub.className = 'toc-sub';
+          var tree = buildHeadingTree(headings, docIdx);
+          renderHeadingTree(tree.children, sub, docIdx);
+          group.appendChild(sub);
+        } else {
+          fileToggle.className = 'toc-toggle leaf';
+          fileToggle.textContent = '';
+        }
         tocEl.appendChild(group);
       });
     }
@@ -1946,6 +2060,11 @@ ${sectionsHtml}
     }
 
     function updateActiveToc() {
+      // 高亮当前文件的文件名（tab ↔ 侧栏联动）
+      document.querySelectorAll('#toc .toc-file').forEach(function(a) {
+        a.classList.toggle('active', Number(a.getAttribute('data-doc-idx')) === active);
+      });
+      // 高亮当前标题
       var headings = currentHeadings();
       var idx = -1;
       var offset = 120;
@@ -1983,6 +2102,33 @@ ${sectionsHtml}
     docs.forEach(function(_, i) { updateDocTitle(i); });
     renderTabs();
     buildToc();
+
+    // 全部展开 / 全部收起（单按钮切换，位于「目录」右侧）
+    var tocToggleAll = document.getElementById('toc-toggle-all');
+    function setAllToc(collapsed) {
+      document.querySelectorAll('#toc .toc-group').forEach(function(g) {
+        var t = g.querySelector('.toc-file-row .toc-toggle');
+        if (collapsed) { g.classList.add('collapsed'); if (t) t.textContent = '▸'; }
+        else { g.classList.remove('collapsed'); if (t) t.textContent = '▾'; }
+      });
+      document.querySelectorAll('#toc .toc-item').forEach(function(li) {
+        var t = li.querySelector('.toc-row .toc-toggle');
+        if (!t || !li.querySelector('.toc-children')) return;
+        if (collapsed) { li.classList.add('collapsed'); t.textContent = '▸'; }
+        else { li.classList.remove('collapsed'); t.textContent = '▾'; }
+      });
+      if (tocToggleAll) {
+        tocToggleAll.textContent = collapsed ? '展开' : '收起';
+        tocToggleAll.title = collapsed ? '全部展开' : '全部收起';
+        tocToggleAll.setAttribute('aria-label', collapsed ? '全部展开' : '全部收起');
+      }
+    }
+    if (tocToggleAll) {
+      tocToggleAll.addEventListener('click', function() {
+        setAllToc(tocToggleAll.textContent === '收起');
+      });
+    }
+
     window.requestAnimationFrame(function() { updateActiveToc(); updateProgress(); });
   })();
 </script>
@@ -2242,6 +2388,13 @@ ${sectionsHtml}
       document.querySelectorAll('table[data-filterable]').forEach(function(table) {
         if (table._mmFilterInit) return;
         table._mmFilterInit = true;
+        // 下载后再次打开的 HTML 已把运行时筛选栏内联进 DOM，先移除旧的再重新生成，
+        // 避免筛选栏/筛选项重复，并保证重新生成的筛选栏带交互事件
+        var prev = table.previousElementSibling;
+        while (prev && prev.classList && prev.classList.contains('table-filter-bar')) {
+          prev.remove();
+          prev = table.previousElementSibling;
+        }
         var meta;
         try { meta = JSON.parse(table.getAttribute('data-filter-meta')); } catch (e) { return; }
         if (!meta || !meta.cols || !meta.cols.length) return;

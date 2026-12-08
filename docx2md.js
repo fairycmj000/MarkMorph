@@ -793,6 +793,8 @@ async function renderParagraph(pNode, ctx) {
   // 普通段落
   const text = (await renderInlines(kids, ctx)).trim();
   if (!text) return '';
+  // 嵌入 Excel 的旧提示语「点击图片可查看完整电子表格」已无意义（Excel 已渲染为表格而非预览图），跳过
+  if (text.replace(/<[^>]+>/g, '').trim() === '点击图片可查看完整电子表格') return '';
   // 文本树（├ └ │ 画的多行树状图）：放进代码块，避免换行/缩进被折叠破坏结构
   if (isTextTree(text)) return '```text\n' + text + '\n```';
   return text;
@@ -1244,12 +1246,18 @@ async function renderHtmlTable(tblNode, ctx) {
   }
 
   // 筛选列 = 标题行非空的列；数据行 = 标题行以下；超过 15 行且存在筛选列 → 可筛选
+  // 表头若含横向合并单元格（colspan），grid 会向前铺满导致同一字段名重复，按字段名去重
   const filterCols = [];
   const filterLabels = [];
   if (headerIdx >= 0) {
+    const seen = new Set();
     for (let c = 0; c < W; c++) {
       const label = grid[headerIdx][c].trim();
-      if (label) { filterCols.push(c); filterLabels.push(label); }
+      if (label && !seen.has(label)) {
+        seen.add(label);
+        filterCols.push(c);
+        filterLabels.push(label);
+      }
     }
   }
   // 筛选项列数上限 25 列（超出取前 25 列）
@@ -1447,11 +1455,18 @@ function renderXlsxHtmlTable(rows, merges, allowFilter) {
   }
 
   // 筛选列 = 标题行非空的列；数据行 = 标题行以下；超过 15 行且存在筛选列 → 可筛选
+  // 表头若含横向合并单元格，grid 会向前铺满导致同一字段名重复，按字段名去重
   const filterCols = [];
   const filterLabels = [];
   if (headerIdx >= 0) {
+    const seen = new Set();
     for (let c = 0; c < W; c++) {
-      if (grid[headerIdx][c] !== '') { filterCols.push(c); filterLabels.push(grid[headerIdx][c]); }
+      const label = grid[headerIdx][c];
+      if (label !== '' && !seen.has(label)) {
+        seen.add(label);
+        filterCols.push(c);
+        filterLabels.push(label);
+      }
     }
   }
   // 筛选项列数上限 25 列（超出取前 25 列）
@@ -1508,7 +1523,7 @@ async function renderXlsxHtml(buf, label, allowFilter) {
   const { rows, merges } = trimSheetHtml(parsed.rows, parsed.merges);
   if (!rows.length) return '';
   const table = renderXlsxHtmlTable(rows, merges, allowFilter);
-  return `<p><strong>嵌入表格（${escapeHtml(label)}）</strong></p>\n${table}`;
+  return table;
 }
 
 // ===================== 文档主体遍历 =====================
