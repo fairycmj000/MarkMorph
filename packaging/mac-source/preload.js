@@ -23,6 +23,23 @@ contextBridge.exposeInMainWorld('api', {
   saveDocxHtml: (srcPath, editedHtml) => ipcRenderer.invoke('save-docx-html', srcPath, editedHtml),
   // Word → PDF：预览复用 Word→HTML 的高保真 HTML，下载时经 printToPDF 输出 .pdf（自动加书签、宽表 A3）
   saveDocxPdf: (srcPath) => ipcRenderer.invoke('save-docx-pdf', srcPath),
+  // Excel / CSV → HTML / PDF（多 Sheet 筛选）
+  listExcelSheets: (srcPath) => ipcRenderer.invoke('list-excel-sheets', srcPath),
+  convertExcelToHtml: (srcPath, sheetIndexes, allowFilter) => ipcRenderer.invoke('convert-excel-to-html', srcPath, sheetIndexes, allowFilter),
+  convertExcelToHtmlSplit: (srcPath, sheetIndexes, allowFilter) => ipcRenderer.invoke('convert-excel-to-html-split', srcPath, sheetIndexes, allowFilter),
+  saveExcelHtml: (srcPath, sheetIndexes) => ipcRenderer.invoke('save-excel-html', srcPath, sheetIndexes),
+  saveExcelPdf: (srcPath, sheetIndexes) => ipcRenderer.invoke('save-excel-pdf', srcPath, sheetIndexes),
+  // 读取 HTML 文件（提取 body + 内联相对图片），供多文件入口预览/合并
+  readHtmlFile: (srcPath) => ipcRenderer.invoke('read-html-file', srcPath),
+  // 原始 HTML（.html 的 body / Excel 表格）→ 完整 HTML 文档（多文件分屏预览）
+  previewRawHtml: (rawHtml) => ipcRenderer.invoke('preview-raw-html', rawHtml),
+  // 原始 HTML 内容单独下载为 .html / .pdf
+  saveRawHtml: (rawHtml, filename) => ipcRenderer.invoke('save-raw-html', rawHtml, filename),
+  saveRawPdf: (rawHtml, filename) => ipcRenderer.invoke('save-raw-pdf', rawHtml, filename),
+  // 筛选项开关（生成 HTML 时是否在表格上方加筛选项）
+  setFilterEnabled: (enabled) => ipcRenderer.invoke('set-filter-enabled', enabled),
+  // Excel 多 Sheet 模式开关（合并为一个文件 / 按 Sheet 分屏）
+  setExcelSplitMode: (enabled) => ipcRenderer.invoke('set-excel-split-mode', enabled),
   downloadPdf: (mdContent, filename, srcPath) => ipcRenderer.invoke('download-pdf', { mdContent, filename, srcPath }),
   resizeLayout: (mode) => ipcRenderer.invoke('resize-layout', mode),
   selectBackground: () => ipcRenderer.invoke('select-background'),

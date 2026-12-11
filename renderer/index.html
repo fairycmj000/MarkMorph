@@ -52,7 +52,7 @@
 
   .container {
     display: grid;
-    grid-template-columns: repeat(3, 280px);
+    grid-template-columns: 280px 360px 280px;
     gap: 28px;
     justify-content: center;
     align-content: center;
@@ -90,6 +90,7 @@
     padding: 18px 10px 8px 10px;
     width: 280px;
     flex-shrink: 0;
+    justify-self: center;
     text-align: center;
     position: relative;
     z-index: 1;
@@ -99,6 +100,23 @@
     backdrop-filter: blur(8px);
     overflow: visible;
   }
+  /* 多文件入口：核心入口居中并显著放大 */
+  .card-merge {
+    width: 360px;
+    min-height: 270px;
+    padding: 26px 14px 12px 14px;
+    background: radial-gradient(circle at 50% 30%, rgba(255,238,190,0.55), rgba(255,212,115,0.35) 68%, rgba(255,190,70,0.24));
+    border-width: 2px;
+    border-color: rgba(255,232,160,0.95);
+    box-shadow:
+      0 0 30px rgba(255,220,100,0.72),
+      0 0 60px rgba(255,200,60,0.42),
+      inset 0 0 24px rgba(255,242,195,0.55);
+  }
+  .card-merge .drop-icon { font-size: 48px; margin-bottom: 10px; }
+  .card-merge .card-title { font-size: 18px; margin-bottom: 20px; }
+  .card-merge .drop-text { font-size: 13px; }
+
   .card-pdf::before {
     content: '🌙';
     position: absolute;
@@ -154,6 +172,11 @@
   .card-docx .badge { background: linear-gradient(135deg, #d0f0e0, #b8e8d0); color: #2a6a4a; border: 1px solid rgba(40,140,80,0.15); }
   .card-docx-html .badge { background: linear-gradient(135deg, #d0f0f0, #b8e8e8); color: #1a6a6a; border: 1px solid rgba(40,160,160,0.15); }
   .card-docx-pdf .badge { background: linear-gradient(135deg, #ffe0e0, #ffc8c8); color: #a02a2a; border: 1px solid rgba(180,40,40,0.15); }
+  .card-excel-html .badge { background: linear-gradient(135deg, #d8f0d8, #c8e8c8); color: #2a6a2a; border: 1px solid rgba(40,140,80,0.15); }
+  .card-excel-pdf .badge { background: linear-gradient(135deg, #ffe0e0, #ffc8c8); color: #a02a2a; border: 1px solid rgba(180,40,40,0.15); }
+  /* 可编辑 / 仅预览下载 标记 */
+  .badge.badge-edit { background: linear-gradient(135deg, #cdeecb, #b4e4b2); color: #1e6b2e; border: 1px solid rgba(40,140,80,0.25); }
+  .badge.badge-view { background: linear-gradient(135deg, #ececec, #dcdcdc); color: #777; border: 1px solid rgba(120,120,120,0.25); }
 
   .drop-zone {
     border: none;
@@ -379,6 +402,7 @@
   body.preview-fullscreen .btn-bg,
   body.preview-fullscreen .btn-help,
   body.preview-fullscreen .btn-layout,
+  body.preview-fullscreen .container,
   body.preview-fullscreen .watermark { display: none; }
 
   /* ====== 预览面板黑暗风格 ====== */
@@ -616,6 +640,18 @@
     color: #9a7a5a;
     margin-bottom: 12px;
   }
+  .sheet-split {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #7a5a1a;
+    cursor: pointer;
+    user-select: none;
+  }
+  .sheet-split input { accent-color: #d4943a; cursor: pointer; margin: 0; }
   .merge-list {
     flex: 1;
     overflow-y: auto;
@@ -748,6 +784,43 @@
     backdrop-filter: blur(4px);
   }
   .btn-help:hover { transform: scale(1.06); box-shadow: 0 3px 14px rgba(60,30,10,0.3); background: #fffaf0; }
+  .btn-updates { bottom: 200px; }
+  /* ====== 最新更新 tab ====== */
+  .updates-tabs {
+    display: flex;
+    gap: 8px;
+    padding: 2px 18px 12px;
+    border-bottom: 1px solid rgba(180,130,60,0.2);
+  }
+  .updates-tab {
+    flex: 1;
+    padding: 7px 0;
+    border: 1px solid rgba(180,130,60,0.3);
+    border-radius: 8px;
+    background: rgba(255,255,255,0.55);
+    color: #8b6a3a;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .updates-tab:hover { background: rgba(212,148,58,0.18); }
+  .updates-tab.active {
+    background: linear-gradient(135deg, #c08030, #d4943a);
+    color: #fff;
+    border-color: transparent;
+    box-shadow: 0 2px 8px rgba(160,100,30,0.3);
+  }
+  .updates-section[hidden] { display: none; }
+
+  /* ====== 预览页配置勾选项（按预览类型显示） ====== */
+  .preview-config { display: flex; align-items: center; gap: 16px; }
+  .preview-toggle {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; font-weight: 600; color: #8b6a3a;
+    cursor: pointer; user-select: none; white-space: nowrap;
+  }
+  .preview-toggle input { accent-color: #d4943a; cursor: pointer; margin: 0; width: 14px; height: 14px; }
 
   /* ====== 使用说明弹窗 ====== */
   .help-overlay {
@@ -825,12 +898,58 @@
 <div class="watermark" id="watermark"></div>
 <button class="btn-layout" id="layoutBtn" title="切换横竖屏布局">↕</button>
 <button class="btn-bg" id="bgBtn" title="更换背景图片">🎨</button>
+<button class="btn-help btn-updates" id="updatesBtn" title="查看最新更新">最新更新</button>
 <button class="btn-help" id="helpBtn" title="查看使用说明">使用说明</button>
 <div class="bg-picker" id="bgPicker">
   <div class="bg-picker-title">选择内置背景</div>
   <div class="bg-picker-grid" id="bgPickerGrid"></div>
   <button class="bg-picker-custom" id="bgPickerCustom">选择自定义图片…</button>
 </div>
+<div class="help-overlay" id="updatesOverlay">
+  <div class="help-modal">
+    <div class="help-header">
+      <div class="help-title">🆕 MarkMorph 最新更新</div>
+      <button class="help-close" id="updatesClose" title="关闭">×</button>
+    </div>
+    <div class="help-body">
+      <div class="updates-tabs">
+        <button class="updates-tab active" data-tab="new">新增功能</button>
+        <button class="updates-tab" data-tab="opt">优化</button>
+        <button class="updates-tab" data-tab="fix">BUG 修复</button>
+      </div>
+      <div class="updates-section" id="updates-new">
+        <ol>
+          <li><b>Excel→PDF / Excel→HTML</b>：支持选择多个 Sheet 打开，其中 Excel→HTML 支持分屏 / 上下布局切换，进行预览和下载</li>
+          <li><b>多文件入口</b>：支持 Excel、HTML 格式文件（可带交互）预览，并参与合并下载</li>
+        </ol>
+      </div>
+      <div class="updates-section" id="updates-opt" hidden>
+        <ol>
+          <li><b>导航栏深层级定位</b>：定位更精准</li>
+          <li><b>转 HTML 格式</b>：支持自行配置是否针对表格内容添加条件筛选项（非固定必须添加）</li>
+          <li><b>转 HTML 格式的筛选与查询</b>：
+            <ul>
+              <li>筛选功能优化：自动计算标题行（跳过合并单元格、备注行等无意义首几行），参与筛选的字段高亮便于快速聚焦筛选条件</li>
+              <li>查询功能优化：筛选结果不破坏原有标题行格式（原筛选功能含合并单元格时结果与标题行错位）</li>
+              <li>支持显示 / 隐藏字段</li>
+            </ul>
+          </li>
+        </ol>
+      </div>
+      <div class="updates-section" id="updates-fix" hidden>
+        <ol>
+          <li>修复经 WPS 编辑的 Word 文档标题识别错误、导航栏错乱</li>
+          <li>修复表头字段名含英文单引号时筛选栏整个不显示</li>
+          <li>修复 Excel→PDF 预览 / 下载错误添加筛选项（PDF 本不可筛选）</li>
+          <li>修复 Excel 分屏下「添加文件」可混入 Word / MD 的问题</li>
+          <li>修复合并下载 PDF 中宽表列被压缩、目录 / 书签定位不准</li>
+        </ol>
+      </div>
+
+    </div>
+  </div>
+</div>
+
 <div class="help-overlay" id="helpOverlay">
   <div class="help-modal">
     <div class="help-header">
@@ -838,63 +957,15 @@
       <button class="help-close" id="helpClose" title="关闭">×</button>
     </div>
     <div class="help-body">
-      <h2>最新更新</h2>
-      <p><b>新增功能</b></p>
-      <ul>
-        <li><b>表格标题行可指定</b>：Word → HTML 表格筛选栏新增「标题行」输入框（默认自动识别），可手动调整作为字段名的表头行；筛选选项值跟随标题行，标题行及以上冻结、不参与筛选</li>
-        <li><b>筛选字段「全选 / 清空」</b>：每个筛选下拉顶部新增「全选」勾选框与「清空」按钮，可一键全选或清空该字段</li>
-        <li><b>已设筛选字段高亮</b>：勾选了筛选值的字段卡片背景、边框、字段名变蓝高亮，一眼看出哪些字段正在筛选</li>
-        <li><b>字段名过长截断</b>：标题行字段名超过 15 个字时显示前 15 字 + ……，完整字段名悬浮提示</li>
-      </ul>
-      <p><b>BUG 修复</b></p>
-      <ul>
-        <li><b>合并单元格表格筛选错位</b>：可筛选表含纵向 / 横向合并单元格（如 RTM 列跨多行合并）时，自动展开为逐行重复值，筛选结果不再只覆盖部分行导致错位</li>
-        <li><b>标题字号层级</b>：修复第 7 / 8 级标题被当成普通段落、字号大于父级的问题；修复目录一级标题字号小于二级的问题，现按层级递减</li>
-        <li><b>导航高亮更精准</b>：点击目录立即高亮并锁定；滚动时按页面顶部内容所属标题高亮，不再跳到父级 / 同级 / 子级</li>
-        <li><b>PDF 不再打印筛选栏</b>：Word → PDF 不再带出「标题行 + 筛选项」等 HTML 独有内容</li>
-      </ul>
-      <p><b>合并 HTML 目录层级折叠 / 切换联动</b></p>
-      <ul>
-        <li><b>目录按层级折叠/展开</b>：合并导出 HTML 的左侧目录支持按文件分组、按标题层级折叠（标题旁 ▾/▸ 箭头 + 顶部「收起/展开」按钮），长文档目录更清爽</li>
-        <li><b>顶部 tab 与目录联动</b>：切换顶部文件 tab 时，目录自动高亮当前文件并滚动定位；折叠箭头与「收起」按钮已做醒目样式</li>
-      </ul>
-      <p><b>修复筛选项重复 / 清理无意义文字</b></p>
-      <ul>
-        <li><b>表格筛选项不再重复</b>：合并下载 HTML 后再次打开，表格上方筛选栏重复生成的问题已修复</li>
-        <li><b>移除无意义残留</b>：Word → HTML 中「嵌入表格（…）」「点击图片可查看完整电子表格」等旧提示语已清理</li>
-      </ul>
-      <p><b>多文件支持 Word（.docx）</b></p>
-      <ul>
-        <li><b>多文件入口可同时打开 .md 和 .docx</b>：分屏并列预览（.docx 高保真、只读），单个文件与合并下载均支持 HTML / PDF</li>
-        <li><b>合并 PDF 按文件名作为一级标题</b>：合并后每个文件名作为一级标题、正文标题自动降一级，目录/书签可清晰区分各文件章节</li>
-      </ul>
-      <p><b>图片处理优化</b></p>
-      <ul>
-        <li><b>插入图片自动缩小</b>：粘贴/插入图片自动等比缩小（最长边 1920px），修复编辑框卡顿、输出体积过大</li>
-        <li><b>Word 图片降采样</b>：Word 转 HTML/PDF 时对超大图片降采样（最长边 2400px），修复多文件合并 PDF 内存溢出闪退</li>
-      </ul>
-      <p><b>高亮块背景 / 多级列表层级还原</b></p>
-      <ul>
-        <li><b>高亮块背景与边框还原</b>：飞书导出的「高亮块」（带背景色 / 边框的说明块）此前转换时背景与边框丢失，现已在 Word → HTML / PDF 完整还原</li>
-        <li><b>高亮块内多级列表按层级还原</b>：说明块内的多级列表（1. → a. → i. → •）此前被拍平、序号还都变成 1. 2. 3.；现已按层级嵌套，并正确区分数字 / 字母 / 罗马数字 / 项目符号序号</li>
-      </ul>
-      <p><b>Word → PDF / 正文颜色·高亮还原</b></p>
-      <ul>
-        <li><b>新增 Word → PDF 入口</b>：把 <code>.docx</code> 高保真转换为 <code>.pdf</code>（还原表格颜色/合并、嵌入 Excel、图片、流程图、文本树，自动生成书签目录，宽表自动 A3）</li>
-        <li><b>正文文字颜色 / 高亮（底纹）也还原</b>：Word → HTML / MD / PDF 三条链路都保留正文普通段落的字体色与高亮底纹</li>
-      </ul>
-
       <h2>一、快速上手</h2>
-      <p>窗口内有七个入口，默认按 <b>2 列</b>排列（共四行）：</p>
+      <p>首页共 <b>9 个入口</b>，按 <b>3×3 网格</b>排列：<b>多文件</b>在正中间（放大高亮），第一行是 MD 转换、中间行是 Excel 转换、最后一行是 Word 转换。</p>
       <ul>
-        <li><b>MD → PDF</b>：先预览排版，再下载 PDF（自动生成书签目录）</li>
-        <li><b>MD → HTML</b>：转换为网页并自动在浏览器中打开</li>
-        <li><b>MD → Word</b>：转换为 <code>.docx</code>，可用 Word / WPS 继续编辑</li>
-        <li><b>Word → MD</b>：把 <code>.docx</code> 高保真转换为 <code>.md</code>，图片提取到 <code>assets/</code> 子文件夹，嵌入的 Excel 电子表格渲染为表格，预览确认后下载</li>
-        <li><b>Word → HTML</b>：把 <code>.docx</code> 高保真转换为 <code>.html</code>（图片内联、单文件自包含），预览确认后下载并在浏览器打开</li>
-        <li><b>Word → PDF</b>：把 <code>.docx</code> 高保真转换为 <code>.pdf</code>（还原表格颜色/合并、嵌入 Excel、图片、流程图、文本树），预览确认后下载</li>
-        <li><b>多文件</b>：多个 <code>.md</code> 分屏并列预览，可编辑保存，并合并下载为 HTML / PDF / Word</li>
+        <li><b>MD → PDF / HTML / Word</b>：把 Markdown 转为 PDF / 网页 / Word（可编辑源码）</li>
+        <li><b>Word → MD / HTML / PDF</b>：把 <code>.docx</code> 高保真转为 Markdown / HTML / PDF</li>
+        <li><b>Excel → HTML / PDF</b>：把 <code>.xlsx / .xls / .csv</code> 高保真转为 HTML / PDF（多 Sheet 可选，日期/时间自动格式化为 YYYY-MM-DD / YYYY-MM-DD HH:MM:SS）</li>
+        <li><b>多文件</b>：多个 <code>.md / .docx / .html / .xlsx / .csv</code> 分屏并列预览，合并下载为 HTML / PDF / Word</li>
       </ul>
+      <p>入口角标：<b>可编辑</b>（绿）= 支持编辑源码或转换结果；<b>仅预览、下载</b>（灰）= 只读。</p>
       <p>每个入口都支持两种选文件方式：把文件<b>拖入</b>对应区域，或<b>点击</b>该区域后在弹窗中选择文件。</p>
 
       <h2>二、直接打开 .md 文件</h2>
@@ -907,10 +978,10 @@
       </ul>
 
       <h2>三、多文件（分屏预览 + 合并下载）</h2>
-      <p>把多个 Markdown / Word 一次性打开，<b>分屏并列预览</b>，并可<b>合并下载</b>为一个文档：</p>
+      <p>把多个 Markdown / Word / HTML / Excel 一次性打开，<b>分屏并列预览</b>，并可<b>合并下载</b>为一个文档：</p>
       <ul>
-        <li>把多个 <code>.md</code> / <code>.docx</code> 文件拖入「多文件」入口（最多 8 个），自动进入<b>全屏分屏预览</b></li>
-        <li><code>.md</code> 分屏可<b>编辑并保存 / 取消</b>回源文件；<code>.docx</code> 分屏只读预览（高保真还原）；<b>拖动分屏标题</b>调整顺序，点分屏右上角 ✕ 关闭</li>
+        <li>把多个 <code>.md</code> / <code>.docx</code> / <code>.html</code> / <code>.xlsx</code> / <code>.csv</code> 文件拖入「多文件」入口（最多 8 个），自动进入<b>全屏分屏预览</b></li>
+        <li><code>.md</code> 分屏可<b>编辑并保存 / 取消</b>回源文件；<code>.docx</code> / <code>.html</code> / Excel 分屏只读预览（高保真还原）；<b>拖动分屏标题</b>调整顺序，点分屏右上角 ✕ 关闭</li>
         <li>点顶部布局切换按钮（▬/▦），在<b>一行 8 格</b>与<b>上下两行各 4 格</b>间切换，均等宽 / 等高铺满</li>
         <li>点右上角「合并下载」：<b>勾选</b>要合并的文件、<b>拖动排序</b>、<b>双击文件名重命名</b>，再选择格式（HTML / PDF；含 <code>.docx</code> 时 Word 不可用）</li>
         <li>预览中可点「+ 添加文件」继续追加 .md / .docx 文件（不超过 8 个）</li>
@@ -978,7 +1049,7 @@
       <h3>图片转换后裂开 / 不显示？</h3>
       <p>请确认图片路径正确，建议把图片与 <code>.md</code> 放在同一目录或其子目录。</p>
       <h3>宽表格被压得看不清？</h3>
-      <p>超过 4 列的表格会自动用 A3 横向输出；仍偏窄可精简列数或拆分表格。</p>
+      <p>超过 4 列的表格会自动用 A3 输出（并按比例缩放表格避免列被压缩）；仍偏窄可精简列数或拆分表格。</p>
       <h3>如何恢复默认背景？</h3>
       <p><b>右键点击</b>右下角 🎨 按钮即可重置。</p>
       <h3>右键 .md「打开方式」显示旧名称 Electron？</h3>
@@ -989,21 +1060,8 @@
   </div>
 </div>
 <div class="container">
-  <div class="card card-pdf">
-    <div class="card-title">MD → PDF <span class="badge">PDF</span></div>
-    <div class="drop-zone" id="dropZonePdf">
-      <input type="file" id="fileInputPdf" accept=".md">
-      <div class="drop-icon">📄</div>
-      <div class="drop-text">
-        拖入或点击选择 .md 文件
-        <span>转换为 PDF 文件</span>
-      </div>
-    </div>
-    <div class="status hidden" id="statusPdf"></div>
-  </div>
-
   <div class="card card-html">
-    <div class="card-title">MD → HTML <span class="badge">HTML</span></div>
+    <div class="card-title">MD → HTML <span class="badge badge-edit">可编辑</span></div>
     <div class="drop-zone" id="dropZoneHtml">
       <input type="file" id="fileInputHtml" accept=".md">
       <div class="drop-icon">🌐</div>
@@ -1015,8 +1073,21 @@
     <div class="status hidden" id="statusHtml"></div>
   </div>
 
+  <div class="card card-pdf">
+    <div class="card-title">MD → PDF <span class="badge badge-edit">可编辑</span></div>
+    <div class="drop-zone" id="dropZonePdf">
+      <input type="file" id="fileInputPdf" accept=".md">
+      <div class="drop-icon">📄</div>
+      <div class="drop-text">
+        拖入或点击选择 .md 文件
+        <span>转换为 PDF 文件</span>
+      </div>
+    </div>
+    <div class="status hidden" id="statusPdf"></div>
+  </div>
+
   <div class="card card-word">
-    <div class="card-title">MD → Word <span class="badge">DOCX</span></div>
+    <div class="card-title">MD → Word <span class="badge badge-edit">可编辑</span></div>
     <div class="drop-zone" id="dropZoneWord">
       <input type="file" id="fileInputWord" accept=".md">
       <div class="drop-icon">📝</div>
@@ -1028,21 +1099,47 @@
     <div class="status hidden" id="statusWord"></div>
   </div>
 
-  <div class="card card-docx">
-    <div class="card-title">Word → MD <span class="badge">MD</span></div>
-    <div class="drop-zone" id="dropZoneDocx">
-      <input type="file" id="fileInputDocx" accept=".docx">
-      <div class="drop-icon">📥</div>
+  <div class="card card-excel-html">
+    <div class="card-title">Excel → HTML <span class="badge badge-view">仅预览、下载</span></div>
+    <div class="drop-zone" id="dropZoneExcelHtml">
+      <input type="file" id="fileInputExcelHtml" accept=".xlsx,.csv,.xls">
+      <div class="drop-icon">📊</div>
       <div class="drop-text">
-        拖入或点击选择 .docx 文件
-        <span>高保真转换为 Markdown 文档</span>
+        拖入或点击选择 .xlsx / .csv 文件
+        <span>高保真转换为 HTML（可筛选多 Sheet）</span>
       </div>
     </div>
-    <div class="status hidden" id="statusDocx"></div>
+    <div class="status hidden" id="statusExcelHtml"></div>
+  </div>
+
+  <div class="card card-merge">
+    <div class="card-title">多文件 <span class="badge">分屏预览（只读）、合并下载</span></div>
+    <div class="drop-zone" id="dropZoneMerge">
+      <input type="file" id="fileInputMerge" accept=".md,.docx,.html,.xlsx,.csv" multiple>
+      <div class="drop-icon">🗂️</div>
+      <div class="drop-text">
+        拖入或点击选择多个 .md / .docx / .html / .xlsx / .csv 文件
+        <span>分屏预览并合并导出</span>
+      </div>
+    </div>
+    <div class="status hidden" id="statusMerge"></div>
+  </div>
+
+  <div class="card card-excel-pdf">
+    <div class="card-title">Excel → PDF <span class="badge badge-view">仅预览、下载</span></div>
+    <div class="drop-zone" id="dropZoneExcelPdf">
+      <input type="file" id="fileInputExcelPdf" accept=".xlsx,.csv,.xls">
+      <div class="drop-icon">📄</div>
+      <div class="drop-text">
+        拖入或点击选择 .xlsx / .csv 文件
+        <span>高保真转换为 PDF（可筛选多 Sheet）</span>
+      </div>
+    </div>
+    <div class="status hidden" id="statusExcelPdf"></div>
   </div>
 
   <div class="card card-docx-html">
-    <div class="card-title">Word → HTML <span class="badge">HTML</span></div>
+    <div class="card-title">Word → HTML <span class="badge badge-edit">可编辑</span></div>
     <div class="drop-zone" id="dropZoneDocxHtml">
       <input type="file" id="fileInputDocxHtml" accept=".docx">
       <div class="drop-icon">🌐</div>
@@ -1055,7 +1152,7 @@
   </div>
 
   <div class="card card-docx-pdf">
-    <div class="card-title">Word → PDF <span class="badge">PDF</span></div>
+    <div class="card-title">Word → PDF <span class="badge badge-view">仅预览、下载</span></div>
     <div class="drop-zone" id="dropZoneDocxPdf">
       <input type="file" id="fileInputDocxPdf" accept=".docx">
       <div class="drop-icon">📄</div>
@@ -1067,17 +1164,17 @@
     <div class="status hidden" id="statusDocxPdf"></div>
   </div>
 
-  <div class="card card-merge">
-    <div class="card-title">多文件 <span class="badge">分屏</span></div>
-    <div class="drop-zone" id="dropZoneMerge">
-      <input type="file" id="fileInputMerge" accept=".md,.docx" multiple>
-      <div class="drop-icon">🗂️</div>
+  <div class="card card-docx">
+    <div class="card-title">Word → MD <span class="badge badge-edit">可编辑</span></div>
+    <div class="drop-zone" id="dropZoneDocx">
+      <input type="file" id="fileInputDocx" accept=".docx">
+      <div class="drop-icon">📥</div>
       <div class="drop-text">
-        拖入或点击选择多个 .md / .docx 文件
-        <span>分屏预览并合并导出</span>
+        拖入或点击选择 .docx 文件
+        <span>高保真转换为 Markdown 文档</span>
       </div>
     </div>
-    <div class="status hidden" id="statusMerge"></div>
+    <div class="status hidden" id="statusDocx"></div>
   </div>
 </div>
 
@@ -1098,6 +1195,12 @@
       </span>
       <button class="btn-tool" id="insertImageBtn" title="插入图片（粘贴或选择本地文件）" hidden>插入图片</button>
       <button class="btn-download" id="downloadBtn">下载 PDF</button>
+      <label class="preview-toggle" id="previewFilterToggle" title="是否在表格上方添加筛选项（默认开启）" hidden>
+        <input type="checkbox" class="filter-toggle-chk" checked> 添加筛选项
+      </label>
+      <label class="preview-toggle" id="previewExcelSplit" title="每个 Sheet 拆为独立分屏预览（不分屏则上下排列并显示目录）" hidden>
+        <input type="checkbox" class="excel-split-chk"> 分屏
+      </label>
       <button class="btn-tool" id="addFileBtn" title="添加文件（最多 8 个）">+ 添加文件</button>
       <button class="btn-download" id="mergeDownloadBtn" title="合并下载">合并下载</button>
       <button class="btn-tool" id="gridLayoutBtn" title="切换分屏布局" hidden>▬</button>
@@ -1128,7 +1231,7 @@
   </div>
 </div>
 
-<input type="file" id="addFileInput" accept=".md,.docx" multiple hidden>
+<input type="file" id="addFileInput" accept=".md,.docx,.html,.xlsx,.csv" multiple hidden>
 <input type="file" id="imageInput" accept="image/*" multiple hidden>
 
 <div class="merge-overlay" id="mergeOverlay">
@@ -1144,6 +1247,21 @@
     <div class="merge-actions">
       <button class="merge-btn merge-btn-cancel" id="mergeCancelBtn">取消</button>
       <button class="merge-btn merge-btn-confirm" id="mergeConfirmBtn">合并下载</button>
+    </div>
+  </div>
+</div>
+
+<div class="merge-overlay" id="sheetOverlay">
+  <div class="merge-dialog">
+    <div class="merge-title">选择要转换的 Sheet</div>
+    <div class="merge-sub">勾选 = 参与转换（默认全选）</div>
+    <label class="sheet-split" id="sheetSplitToggle" title="勾选后每个 Sheet 拆为独立分屏预览，可分别下载；不勾选则合并为一个文件">
+      <input type="checkbox" id="sheetSplitChk"> 多Sheet分屏（每个Sheet独立分屏）
+    </label>
+    <div class="merge-list" id="sheetList"></div>
+    <div class="merge-actions">
+      <button class="merge-btn merge-btn-cancel" id="sheetCancelBtn">取消</button>
+      <button class="merge-btn merge-btn-confirm" id="sheetOkBtn">确定</button>
     </div>
   </div>
 </div>
@@ -1234,6 +1352,7 @@
 
       // 记录当前任务
       previewPanel._pendingTask = { type: 'pdf', content, filename: file.name, srcPath, statusEl };
+      setPreviewConfigVisibility('pdf');
       updateWatch();
     } catch (err) {
       setStatus(statusEl, 'error', err.message);
@@ -1260,6 +1379,7 @@
       setStatus(statusEl, 'success', '预览已就绪，点击「下载 HTML」保存到指定目录');
 
       previewPanel._pendingTask = { type: 'html', content, filename: file.name, srcPath, statusEl };
+      setPreviewConfigVisibility('html');
       updateWatch();
     } catch (err) {
       setStatus(statusEl, 'error', err.message);
@@ -1312,6 +1432,7 @@
         ' · 嵌入表格 ' + (s.embeddedSheets || 0) + ' · 图片 ' + (s.images || 0) +
         ' · 链接 ' + (s.hyperlinks || 0) + '），点击「编辑」可改转换结果，或「下载 MD」保存');
       previewPanel._pendingTask = { type: 'docx', srcPath, statusEl, baseName: r.baseName, content: r.inlineMarkdown, edited: false };
+      setPreviewConfigVisibility('docx');
     } catch (err) {
       setStatus(statusEl, 'error', err.message);
     }
@@ -1343,6 +1464,7 @@
         ' · 嵌入表格 ' + (s.embeddedSheets || 0) + ' · 图片 ' + (s.images || 0) +
         ' · 链接 ' + (s.hyperlinks || 0) + '），点击「编辑」可改 HTML 源码，或「下载 HTML」保存');
       previewPanel._pendingTask = { type: 'docxHtml', srcPath, statusEl, baseName: r.baseName, content: r.html, edited: false };
+      setPreviewConfigVisibility('docxHtml');
     } catch (err) {
       setStatus(statusEl, 'error', err.message);
     }
@@ -1375,6 +1497,120 @@
         ' · 嵌入表格 ' + (s.embeddedSheets || 0) + ' · 图片 ' + (s.images || 0) +
         ' · 链接 ' + (s.hyperlinks || 0) + '），点击「下载 PDF」生成并保存');
       previewPanel._pendingTask = { type: 'docxPdf', srcPath, statusEl, baseName: r.baseName };
+      setPreviewConfigVisibility('docxPdf');
+    } catch (err) {
+      setStatus(statusEl, 'error', err.message);
+    }
+  }
+
+  // Sheet 多选面板：返回 { selected: 选中的 Sheet 序号数组, split: 是否多Sheet分屏 }；取消返回 null
+  function pickSheets(sheetNames, withSplit) {
+    return new Promise((resolve) => {
+      const overlay = document.getElementById('sheetOverlay');
+      const list = document.getElementById('sheetList');
+      const okBtn = document.getElementById('sheetOkBtn');
+      const cancelBtn = document.getElementById('sheetCancelBtn');
+      const splitWrap = document.getElementById('sheetSplitToggle');
+      const splitChk = document.getElementById('sheetSplitChk');
+      list.innerHTML = '';
+      if (splitWrap) splitWrap.style.display = withSplit ? '' : 'none';
+      if (splitChk) splitChk.checked = false;
+      const checkboxes = [];
+      sheetNames.forEach((name) => {
+        const row = document.createElement('div');
+        row.className = 'merge-row';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'merge-check';
+        cb.checked = true;
+        const span = document.createElement('span');
+        span.className = 'merge-name';
+        span.textContent = name;
+        row.appendChild(cb);
+        row.appendChild(span);
+        list.appendChild(row);
+        checkboxes.push(cb);
+      });
+      function cleanup() {
+        overlay.classList.remove('open');
+        okBtn.onclick = null;
+        cancelBtn.onclick = null;
+      }
+      okBtn.onclick = () => {
+        const selected = checkboxes.map((cb, i) => (cb.checked ? i : -1)).filter((i) => i >= 0);
+        cleanup();
+        resolve({ selected, split: splitChk ? splitChk.checked : false });
+      };
+      cancelBtn.onclick = () => {
+        cleanup();
+        resolve(null);
+      };
+      overlay.classList.add('open');
+    });
+  }
+
+  // 多 Sheet 的 .xlsx/.xls：弹出多选面板选择要转换的 Sheet + 是否多Sheet分屏
+  // 返回 { selected: undefined|序号数组, split: bool }；取消返回 null；单 Sheet / CSV 返回 { selected: undefined, split: false }
+  async function resolveSheetSelection(srcPath, withSplit) {
+    if (!/\.(xlsx|xls)$/i.test(srcPath || '')) return { selected: undefined, split: false };
+    const r = await window.api.listExcelSheets(srcPath);
+    if (!r || r.error || !r.sheets || r.sheets.length <= 1) return { selected: undefined, split: false };
+    const pick = await pickSheets(r.sheets, withSplit);
+    if (pick == null) return null;
+    return { selected: pick.selected.length === r.sheets.length ? undefined : pick.selected, split: pick.split };
+  }
+
+  // Excel → HTML 入口
+  async function handleExcelHtml(file, statusEl) {
+    if (!file || !/\.(xlsx|csv|xls)$/i.test(file.name)) {
+      setStatus(statusEl, 'error', '请选择 .xlsx / .csv 格式文件');
+      return;
+    }
+    setStatus(statusEl, 'loading', '<div class="spinner"></div> 解析 Excel...');
+    try {
+      const srcPath = safeGetFilePath(file);
+      const sel = await resolveSheetSelection(srcPath, false);
+      if (sel === null) { setStatus(statusEl, 'error', '已取消'); return; }
+      const r = await window.api.convertExcelToHtml(srcPath, sel.selected);
+      if (!r || r.error) { setStatus(statusEl, 'error', (r && r.error) || '转换失败'); return; }
+      setPreviewMode('single');
+      loadFrame(previewFrame, r.html);
+      previewFilename.textContent = (r.baseName || '表格') + '.html';
+      downloadBtn.textContent = '下载 HTML';
+      editBtn.hidden = true;
+      previewPanel.classList.add('open');
+      document.body.classList.add('has-preview');
+      setStatus(statusEl, 'success', '预览就绪，点击「下载 HTML」保存');
+      previewPanel._pendingTask = { type: 'excelHtml', srcPath, statusEl, baseName: r.baseName, sheetIndexes: sel.selected };
+      setPreviewConfigVisibility('excelHtml');
+    } catch (err) {
+      setStatus(statusEl, 'error', err.message);
+    }
+  }
+
+  // Excel → PDF 入口
+  async function handleExcelPdf(file, statusEl) {
+    if (!file || !/\.(xlsx|csv|xls)$/i.test(file.name)) {
+      setStatus(statusEl, 'error', '请选择 .xlsx / .csv 格式文件');
+      return;
+    }
+    setStatus(statusEl, 'loading', '<div class="spinner"></div> 解析 Excel...');
+    try {
+      const srcPath = safeGetFilePath(file);
+      const sel = await resolveSheetSelection(srcPath, false);
+      if (sel === null) { setStatus(statusEl, 'error', '已取消'); return; }
+      const r = await window.api.convertExcelToHtml(srcPath, sel.selected, false);
+      if (!r || r.error) { setStatus(statusEl, 'error', (r && r.error) || '转换失败'); return; }
+      setPreviewMode('single');
+      loadFrame(previewFrame, r.html);
+      previewFilename.textContent = (r.baseName || '表格') + '.pdf';
+      downloadBtn.textContent = '下载 PDF';
+      editBtn.hidden = true;
+      previewPanel.classList.add('open');
+      document.body.classList.add('has-preview');
+      setStatus(statusEl, 'success', '预览就绪，点击「下载 PDF」生成并保存');
+      previewPanel._pendingTask = { type: 'excelPdf', srcPath, statusEl, baseName: r.baseName, sheetIndexes: sel.selected };
+      setPreviewConfigVisibility('excelPdf');
     } catch (err) {
       setStatus(statusEl, 'error', err.message);
     }
@@ -2530,6 +2766,48 @@
         downloadBtn.disabled = false;
         downloadBtn.textContent = '下载 PDF';
       }
+    } else if (task.type === 'excelHtml') {
+      downloadDone = false;
+      downloadIdleLabel = '下载 HTML';
+      downloadBtn.disabled = true;
+      downloadBtn.textContent = '生成中...';
+      setStatus(task.statusEl, 'loading', '<div class="spinner"></div> 生成 HTML...');
+      try {
+        const result = await window.api.saveExcelHtml(task.srcPath, task.sheetIndexes);
+        if (result.success) {
+          setStatus(task.statusEl, 'success', '已下载：' + result.filePath.split('\\').pop());
+          markDownloadComplete(result.filePath);
+        } else {
+          setStatus(task.statusEl, 'error', (result.error || '已取消'));
+          downloadBtn.disabled = false;
+          downloadBtn.textContent = '下载 HTML';
+        }
+      } catch (err) {
+        setStatus(task.statusEl, 'error', err.message);
+        downloadBtn.disabled = false;
+        downloadBtn.textContent = '下载 HTML';
+      }
+    } else if (task.type === 'excelPdf') {
+      downloadDone = false;
+      downloadIdleLabel = '下载 PDF';
+      downloadBtn.disabled = true;
+      downloadBtn.textContent = '生成中...';
+      setStatus(task.statusEl, 'loading', '<div class="spinner"></div> 生成 PDF...');
+      try {
+        const result = await window.api.saveExcelPdf(task.srcPath, task.sheetIndexes);
+        if (result.success) {
+          setStatus(task.statusEl, 'success', '已下载：' + result.filePath.split('\\').pop());
+          markDownloadComplete(result.filePath);
+        } else {
+          setStatus(task.statusEl, 'error', (result.error || '已取消'));
+          downloadBtn.disabled = false;
+          downloadBtn.textContent = '下载 PDF';
+        }
+      } catch (err) {
+        setStatus(task.statusEl, 'error', err.message);
+        downloadBtn.disabled = false;
+        downloadBtn.textContent = '下载 PDF';
+      }
     }
   });
 
@@ -2569,6 +2847,18 @@
     document.getElementById('statusDocxPdf'),
     handleDocxPdf
   );
+  setupDropZone(
+    document.getElementById('dropZoneExcelHtml'),
+    document.getElementById('fileInputExcelHtml'),
+    document.getElementById('statusExcelHtml'),
+    handleExcelHtml
+  );
+  setupDropZone(
+    document.getElementById('dropZoneExcelPdf'),
+    document.getElementById('fileInputExcelPdf'),
+    document.getElementById('statusExcelPdf'),
+    handleExcelPdf
+  );
 
   // ====== 多文件（第 4 个上传入口）：分屏预览 + 合并下载 ======
   const statusMerge = document.getElementById('statusMerge');
@@ -2584,6 +2874,11 @@
   let multiSingleRow = false;   // 多文件分屏：false = 自动铺满（≥4 个用 2 行）；true = 手动强制单行
 
   function updateGridLayoutBtn() {
+    const task = previewPanel._pendingTask;
+    if (!task || task.type !== 'multi') {
+      gridLayoutBtn.hidden = true;   // 非分屏视图时隐藏布局切换按钮
+      return;
+    }
     const n = previewGrid.querySelectorAll('.pane').length;
     gridLayoutBtn.hidden = (n < 4);   // <4 个固定单行等宽，无需切换
     gridLayoutBtn.textContent = multiSingleRow ? '▬' : '▦';
@@ -2599,7 +2894,7 @@
   });
 
   // File 对象数组 → { name, content, srcPath, type }
-  // .md 读取为文本（markdown）；.docx 走 Word→HTML 高保真转换，content 存已内联图片的混合内容
+  // .md 读取为文本（markdown）；.docx 走 Word→HTML 高保真转换；.html/.xlsx/.csv 提取为原始 HTML（raw）
   async function filesToItems(fileList) {
     const items = [];
     for (const f of fileList) {
@@ -2616,6 +2911,39 @@
           }
         } catch (e) {
           // 单个 docx 转换失败：跳过该文件
+        }
+      } else if (lower.endsWith('.html') || lower.endsWith('.htm')) {
+        const r = await window.api.readHtmlFile(srcPath);
+        if (r && !r.error) {
+          items.push({ name: f.name, content: r.content, srcPath, type: 'html', raw: true, interactive: !!r.interactive, fullHtml: r.fullHtml || '' });
+        }
+      } else if (lower.endsWith('.xlsx') || lower.endsWith('.csv') || lower.endsWith('.xls')) {
+        // 多 Sheet 的 .xlsx/.xls：弹 Sheet 选择面板（含是否多Sheet分屏）
+        if (/\.(xlsx|xls)$/i.test(lower)) {
+          const sheets = await window.api.listExcelSheets(srcPath);
+          if (sheets && sheets.sheets && sheets.sheets.length > 1) {
+            const pick = await pickSheets(sheets.sheets, true);
+            if (pick == null) continue; // 取消：跳过该文件
+            const selected = pick.selected.length === sheets.sheets.length ? undefined : pick.selected;
+            if (pick.split) {
+              const r = await window.api.convertExcelToHtmlSplit(srcPath, selected);
+              if (r && !r.error && r.sheets && r.sheets.length) {
+                for (const sh of r.sheets) {
+                  items.push({ name: (r.baseName || f.name.replace(/\.[^.]+$/, '')) + ' - ' + sh.name, content: sh.html, srcPath, type: 'excel', raw: true, sheetIndexes: [sh.index], splitSheet: true });
+                }
+              }
+            } else {
+              const r = await window.api.convertExcelToHtml(srcPath, selected);
+              if (r && !r.error && r.tableHtml) {
+                items.push({ name: f.name, content: r.tableHtml, srcPath, type: 'excel', raw: true, sheetIndexes: selected });
+              }
+            }
+            continue;
+          }
+        }
+        const r = await window.api.convertExcelToHtml(srcPath);
+        if (r && !r.error && r.tableHtml) {
+          items.push({ name: f.name, content: r.tableHtml, srcPath, type: 'excel', raw: true });
         }
       }
     }
@@ -2673,6 +3001,7 @@
     }
     setPreviewMode('multi');
     previewPanel._pendingTask = { type: 'multi', files: items, statusEl: statusMerge };
+    setPreviewConfigVisibility('multi');
     renderMultiPreview(items);
     previewFilename.textContent = items.length + ' 个文件';
     previewPanel.classList.add('open');
@@ -2748,8 +3077,8 @@
 
   function openPaneDownloadMenu(pane, btn) {
     downloadTargetPane = pane;
-    // Word 分屏无「下载 Word」入口，仅 PDF / HTML
-    paneFmtBtns.word.hidden = !!(pane._file && pane._file.type === 'docx');
+    // Word 分屏无「下载 Word」入口，仅 PDF / HTML（HTML / Excel 分屏同样仅 PDF / HTML）
+    paneFmtBtns.word.hidden = !!(pane._file && (pane._file.type === 'docx' || pane._file.raw));
     const r = btn.getBoundingClientRect();
     paneDownloadMenu.hidden = false;
     paneDownloadMenu.style.top = (r.bottom + 4) + 'px';
@@ -2766,11 +3095,16 @@
     const fname = f.name || 'document.md';
     try {
       let result;
-      if (fmt === 'pdf') result = await window.api.downloadPdf(content, fname, f.srcPath || '');
-      else if (fmt === 'html') result = await window.api.convertHtml(content, fname, f.srcPath || '');
-      else result = await window.api.convertWord(content, fname, f.srcPath || '');
+      if (f.raw) {
+        if (fmt === 'pdf') result = await window.api.saveRawPdf(content, fname);
+        else result = await window.api.saveRawHtml(content, fname);
+      } else {
+        if (fmt === 'pdf') result = await window.api.downloadPdf(content, fname, f.srcPath || '');
+        else if (fmt === 'html') result = await window.api.convertHtml(content, fname, f.srcPath || '');
+        else result = await window.api.convertWord(content, fname, f.srcPath || '');
+      }
       if (result && result.success) setStatus(task.statusEl, 'success', '已下载：' + result.filePath.split('\\').pop());
-      else setStatus(task.statusEl, 'error', '已取消');
+      else setStatus(task.statusEl, 'error', result.error || '已取消');
     } catch (err) {
       setStatus(task.statusEl, 'error', err.message);
     }
@@ -2793,7 +3127,7 @@
     edit.className = 'pane-btn';
     edit.textContent = '编辑';
     edit.addEventListener('click', () => togglePaneEdit(pane));
-    if (f.type === 'docx') edit.hidden = true;   // Word 分屏只读，不做 markdown 源码编辑
+    if (f.type === 'docx' || f.raw) edit.hidden = true;   // Word / HTML / Excel 分屏只读
 
     const img = document.createElement('button');
     img.className = 'pane-btn pane-img-btn';
@@ -2863,7 +3197,11 @@
     body.append(iframe, editor);
     pane.append(header, body);
 
-    window.api.previewMd(f.content, f.srcPath).then(html => loadFrame(iframe, html));
+    if (f.raw) {
+      window.api.previewRawHtml(f.content).then(html => loadFrame(iframe, html));
+    } else {
+      window.api.previewMd(f.content, f.srcPath).then(html => loadFrame(iframe, html));
+    }
     attachSearchForwarding(iframe);
     attachPaneDrag(pane);
     pane.addEventListener('click', () => { activePane = pane; });
@@ -3064,7 +3402,12 @@
   });
 
   // 预览内「+ 添加文件」
-  addFileBtn.addEventListener('click', () => addFileInput.click());
+  addFileBtn.addEventListener('click', () => {
+    // Excel 分屏预览时仅允许添加 Excel 格式；普通多文件入口允许全部格式
+    const task = previewPanel._pendingTask;
+    addFileInput.accept = (task && task.fromExcelSplit) ? '.xlsx,.csv,.xls' : '.md,.docx,.html,.xlsx,.csv';
+    addFileInput.click();
+  });
   addFileInput.addEventListener('change', async () => {
     if (!addFileInput.files.length) return;
     const incoming = await filesToItems(Array.from(addFileInput.files));
@@ -3146,13 +3489,13 @@
   function openMergePopup() {
     const task = previewPanel._pendingTask;
     if (!task || task.type !== 'multi' || task.files.length === 0) return;
-    mergeFiles = task.files.map(f => ({ name: f.name, content: f.content, srcPath: f.srcPath, type: f.type, checked: true }));
-    // Word 合并仅支持 .md；含 .docx 时禁用 Word 选项并回退到 HTML
-    const hasDocx = task.files.some(f => f.type === 'docx');
+    mergeFiles = task.files.map(f => ({ name: f.name, content: f.content, srcPath: f.srcPath, type: f.type, raw: f.raw, interactive: f.interactive, fullHtml: f.fullHtml, checked: true }));
+    // Word 合并仅支持 .md；含 .docx / .html / Excel 时禁用 Word 选项并回退到 HTML
+    const hasNonMd = task.files.some(f => f.type === 'docx' || f.raw);
     const wordRadio = mergeOverlay.querySelector('input[name="mergeFormat"][value="word"]');
     if (wordRadio) {
-      wordRadio.disabled = hasDocx;
-      if (hasDocx && wordRadio.checked) {
+      wordRadio.disabled = hasNonMd;
+      if (hasNonMd && wordRadio.checked) {
         const htmlRadio = mergeOverlay.querySelector('input[name="mergeFormat"][value="html"]');
         if (htmlRadio) htmlRadio.checked = true;
       }
@@ -3182,7 +3525,10 @@
     const files = selected.map(item => ({
       name: item.name.trim() || '未命名',
       content: item.content,
-      srcPath: item.srcPath
+      srcPath: item.srcPath,
+      raw: !!item.raw,
+      interactive: !!item.interactive,
+      fullHtml: item.fullHtml || ''
     }));
 
     try {
@@ -3197,7 +3543,7 @@
       if (result.success) {
         setStatus(statusMerge, 'success', '已下载：' + result.filePath.split('\\').pop());
       } else {
-        setStatus(statusMerge, 'error', '已取消');
+        setStatus(statusMerge, 'error', result.error || '已取消');
       }
     } catch (err) {
       setStatus(statusMerge, 'error', err.message);
@@ -3493,6 +3839,131 @@
   if (helpClose) helpClose.addEventListener('click', closeHelp);
   if (helpOverlay) helpOverlay.addEventListener('click', (e) => { if (e.target === helpOverlay) closeHelp(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && helpOverlay.classList.contains('open')) closeHelp(); });
+
+  // ====== 最新更新弹窗 ======
+  const updatesOverlay = document.getElementById('updatesOverlay');
+  const updatesBtn = document.getElementById('updatesBtn');
+  const updatesClose = document.getElementById('updatesClose');
+  const openUpdates = () => updatesOverlay.classList.add('open');
+  const closeUpdates = () => updatesOverlay.classList.remove('open');
+  if (updatesBtn) updatesBtn.addEventListener('click', openUpdates);
+  if (updatesClose) updatesClose.addEventListener('click', closeUpdates);
+  if (updatesOverlay) updatesOverlay.addEventListener('click', (e) => { if (e.target === updatesOverlay) closeUpdates(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && updatesOverlay.classList.contains('open')) closeUpdates(); });
+
+  // ====== 最新更新 tab 切换 ======
+  document.querySelectorAll('.updates-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.updates-tab').forEach((t) => t.classList.toggle('active', t === tab));
+      const key = tab.dataset.tab;
+      ['new', 'opt', 'fix'].forEach((k) => {
+        const sec = document.getElementById('updates-' + k);
+        if (sec) sec.hidden = (k !== key);
+      });
+    });
+  });
+
+  // ====== 筛选项开关（预览页：Word→HTML / Excel→HTML / 多文件分屏） ======
+  // 切换后：更新全局状态 + 立即重新转换刷新当前预览
+  async function refreshMultiPreviewForFilter(task) {
+    const files = task.files || [];
+    for (const f of files) {
+      try {
+        if (f.type === 'docx' && f.srcPath) {
+          const r = await window.api.convertDocxToHtml(f.srcPath);
+          if (r && !r.error && r.inlineMarkdown != null) f.content = r.inlineMarkdown;
+        } else if (f.type === 'excel' && f.raw && f.srcPath) {
+          if (f.splitSheet) {
+            const r = await window.api.convertExcelToHtmlSplit(f.srcPath, f.sheetIndexes);
+            if (r && !r.error && r.sheets && r.sheets.length) f.content = r.sheets[0].html;
+          } else {
+            const r = await window.api.convertExcelToHtml(f.srcPath, f.sheetIndexes);
+            if (r && !r.error && r.tableHtml) f.content = r.tableHtml;
+          }
+        }
+      } catch (e) {}
+    }
+    renderMultiPreview(files);
+  }
+  async function refreshPreviewForFilter() {
+    const task = previewPanel._pendingTask;
+    if (!task) return;
+    if (task.type === 'multi') { await refreshMultiPreviewForFilter(task); return; }
+    if (!task.srcPath) return;
+    try {
+      if (task.type === 'docxHtml') {
+        const r = await window.api.convertDocxToHtml(task.srcPath);
+        if (r && !r.error && r.html) { loadFrame(previewFrame, r.html); task.content = r.html; }
+      } else if (task.type === 'excelHtml') {
+        const r = await window.api.convertExcelToHtml(task.srcPath, task.sheetIndexes);
+        if (r && !r.error && r.html) { loadFrame(previewFrame, r.html); task.content = r.html; }
+      }
+    } catch (e) {}
+  }
+  const filterToggleChks = document.querySelectorAll('.filter-toggle-chk');
+  if (filterToggleChks.length && window.api.setFilterEnabled) {
+    filterToggleChks.forEach((chk) => {
+      chk.addEventListener('change', async () => {
+        filterToggleChks.forEach((c) => { c.checked = chk.checked; });
+        await window.api.setFilterEnabled(chk.checked);
+        refreshPreviewForFilter();
+      });
+    });
+  }
+
+  // 按预览类型显示/隐藏预览页内的配置勾选项（筛选项开关 / 分屏开关）
+  function setPreviewConfigVisibility(type) {
+    const task = previewPanel._pendingTask;
+    const filterEl = document.getElementById('previewFilterToggle');
+    const splitEl = document.getElementById('previewExcelSplit');
+    // 分屏视图若来自 Excel→PDF，则不显示「添加筛选项」（PDF 无筛选项）
+    const isPdfSplit = (type === 'multi' && task && task.fromExcelType === 'excelPdf');
+    if (filterEl) filterEl.hidden = !(type === 'docxHtml' || type === 'excelHtml' || (type === 'multi' && !isPdfSplit));
+    if (splitEl) {
+      const showSplit = (type === 'excelHtml' || type === 'excelPdf') || (type === 'multi' && task && task.fromExcelSplit);
+      splitEl.hidden = !showSplit;
+      const chk = splitEl.querySelector('input');
+      if (chk) chk.checked = !!(type === 'multi' && task && task.fromExcelSplit);
+    }
+  }
+
+  // 分屏开关：在「上下排列 + 左侧目录」与「分屏（每 Sheet 一个 pane）」两种视图之间切换（仅视图切换，不影响下载）
+  async function toggleExcelSplit(checked) {
+    const task = previewPanel._pendingTask;
+    if (!task) return;
+    if (checked && (task.type === 'excelHtml' || task.type === 'excelPdf')) {
+      const isPdf = task.type === 'excelPdf';
+      const r = await window.api.convertExcelToHtmlSplit(task.srcPath, task.sheetIndexes, isPdf ? false : undefined);
+      if (r && !r.error && r.sheets && r.sheets.length) {
+        const items = r.sheets.map((sh) => ({ name: (r.baseName || '表格') + ' - ' + sh.name, content: sh.html, srcPath: task.srcPath, type: 'excel', raw: true, sheetIndexes: [sh.index], splitSheet: true }));
+        openMultiItems(items);
+        const t = previewPanel._pendingTask;
+        t.fromExcelSplit = true;
+        t.fromExcelType = task.type;
+        t.srcPath = task.srcPath;
+        t.sheetIndexes = task.sheetIndexes;
+        t.statusEl = task.statusEl;
+        t.baseName = r.baseName;
+        setPreviewConfigVisibility('multi');
+      }
+    } else if (!checked && task.type === 'multi' && task.fromExcelSplit) {
+      const type = task.fromExcelType === 'excelPdf' ? 'excelPdf' : 'excelHtml';
+      const isPdf = type === 'excelPdf';
+      const r = await window.api.convertExcelToHtml(task.srcPath, task.sheetIndexes, isPdf ? false : undefined);
+      if (r && !r.error && r.html) {
+        previewPanel._pendingTask = { type, srcPath: task.srcPath, statusEl: task.statusEl, baseName: r.baseName, sheetIndexes: task.sheetIndexes };
+        setPreviewMode('single');
+        loadFrame(previewFrame, r.html);
+        previewFilename.textContent = (r.baseName || '表格') + (isPdf ? '.pdf' : '.html');
+        downloadBtn.textContent = isPdf ? '下载 PDF' : '下载 HTML';
+        editBtn.hidden = true;
+        exitFullscreen();
+        setPreviewConfigVisibility(type);
+      }
+    }
+  }
+  const excelSplitChk = document.querySelector('#previewExcelSplit input');
+  if (excelSplitChk) excelSplitChk.addEventListener('change', () => toggleExcelSplit(excelSplitChk.checked));
 </script>
 </body>
 </html>

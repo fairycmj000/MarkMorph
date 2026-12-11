@@ -428,6 +428,7 @@ function tdStyle(fill, font) {
   const parts = [];
   parts.push(`background-color:${fill || '#ffffff'}`);
   if (font) parts.push(`color:${font}`);
+  parts.push('overflow-wrap:break-word;word-break:break-all');
   return parts.join(';');
 }
 
@@ -760,18 +761,32 @@ async function renderParagraph(pNode, ctx) {
     if (parts.length) return parts.join('\n');
   }
 
-  // 标题：飞书导出用自定义段落样式 1–6 表示 H1–H6
+  // 标题：优先按「大纲级别 outlineLvl」（标准 Word/WPS 标记标题的方式）；飞书导出用段落样式 1–6
   if (pPr) {
-    const pStyle = findChild(pPr, 'pStyle');
-    if (pStyle) {
-      const v = attr(pStyle, '@_val');
-      const lvl = /^[1-9]$/.test(v) ? Math.min(parseInt(v, 10), 6) : 0;
-      if (lvl) {
-        const text = (await renderInlines(kids, ctx)).trim();
-        if (!text) return '';
-        ctx.stats.headings++;
-        return '#'.repeat(lvl) + ' ' + text;
+    let lvl = 0;
+    // 大纲级别：0→H1 … 8→H9（封顶 H6）；9=正文、不参与大纲
+    const outline = findChild(pPr, 'outlineLvl');
+    if (outline) {
+      const o = parseInt(attr(outline, '@_val') || '0', 10);
+      if (o >= 0 && o <= 8) lvl = Math.min(o + 1, 6);
+    }
+    // 段落样式：飞书 1~6；Word/WPS 的 Heading1~Heading9 / 标题1~标题9 / a1~a9
+    if (!lvl) {
+      const pStyle = findChild(pPr, 'pStyle');
+      if (pStyle) {
+        const v = String(attr(pStyle, '@_val') || '');
+        if (/^[1-9]$/.test(v)) lvl = Math.min(parseInt(v, 10), 6);
+        else {
+          const m = v.match(/^heading\s*([1-9])$/i) || v.match(/^标题\s*([1-9])$/) || v.match(/^a([1-9])$/);
+          if (m) lvl = Math.min(parseInt(m[1], 10), 6);
+        }
       }
+    }
+    if (lvl) {
+      const text = (await renderInlines(kids, ctx)).trim();
+      if (!text) return '';
+      ctx.stats.headings++;
+      return '#'.repeat(lvl) + ' ' + text;
     }
   }
 
@@ -1150,16 +1165,28 @@ async function renderCalloutHtml(tc, ctx) {
       const pPr = findChild(c, 'pPr');
       const kids = childrenOf(c).filter((x) => nodeTag(x) !== 'pPr');
       if (pPr) {
-        const pStyle = findChild(pPr, 'pStyle');
-        if (pStyle) {
-          const v = attr(pStyle, '@_val');
-          const lvl = /^[1-9]$/.test(v) ? Math.min(parseInt(v, 10), 6) : 0;
-          if (lvl) {
-            closeAll();
-            const text = (await renderHtmlInlines(kids, ctx)).trim();
-            if (text) { parts.push(`<h${lvl}>${text}</h${lvl}>`); ctx.stats.headings++; }
-            continue;
+        let lvl = 0;
+        const outline = findChild(pPr, 'outlineLvl');
+        if (outline) {
+          const o = parseInt(attr(outline, '@_val') || '0', 10);
+          if (o >= 0 && o <= 8) lvl = Math.min(o + 1, 6);
+        }
+        if (!lvl) {
+          const pStyle = findChild(pPr, 'pStyle');
+          if (pStyle) {
+            const v = String(attr(pStyle, '@_val') || '');
+            if (/^[1-9]$/.test(v)) lvl = Math.min(parseInt(v, 10), 6);
+            else {
+              const m = v.match(/^heading\s*([1-9])$/i) || v.match(/^标题\s*([1-9])$/) || v.match(/^a([1-9])$/);
+              if (m) lvl = Math.min(parseInt(m[1], 10), 6);
+            }
           }
+        }
+        if (lvl) {
+          closeAll();
+          const text = (await renderHtmlInlines(kids, ctx)).trim();
+          if (text) { parts.push(`<h${lvl}>${text}</h${lvl}>`); ctx.stats.headings++; }
+          continue;
         }
       }
       if (pPr && findChild(pPr, 'numPr')) {
@@ -1202,6 +1229,73 @@ async function renderCalloutHtml(tc, ctx) {
   return parts.join('\n');
 }
 
+// 标题行识别：给每行打分，选得分最高且超过阈值的行为字段标题行。
+// 信号：非空率、字段名互不相同率、短文本、纯文本、加粗/底色、列数一致性（多数数据行的列数）。
+// 所有行都低于阈值时返回 -1（宁可不出筛选项，避免把备注/修订记录误当标题行）。
+// grid：前向填充后的二维文本；fmtGrid：可选，同形状的 0/1，表示该单元格是否加粗/有底色。
+function detectHeaderRow(grid, fmtGrid) {
+  const H = grid.length;
+  if (!H) return -1;
+  const W = grid[0] ? grid[0].length : 0;
+  if (W < 2) return -1;
+
+  // 每行非空列数 + 众数（多数数据行的列数，用于跳过修订记录等列数不同的前置行）
+  const rowNonEmpty = grid.map((row) => {
+    let n = 0;
+    for (let c = 0; c < W; c++) if ((row[c] || '').trim()) n++;
+    return n;
+  });
+  const freq = {};
+  for (const n of rowNonEmpty) freq[n] = (freq[n] || 0) + 1;
+  let majority = W, majorityFreq = 0;
+  for (const k in freq) {
+    if (freq[k] > majorityFreq) { majorityFreq = freq[k]; majority = Number(k); }
+  }
+
+  let best = -1, bestScore = -Infinity;
+  for (let r = 0; r < H; r++) {
+    const row = grid[r];
+    let nonEmpty = 0, fmtCount = 0;
+    const seen = new Set();
+    for (let c = 0; c < W; c++) {
+      const v = (row[c] || '').trim();
+      if (!v) continue;
+      nonEmpty++;
+      seen.add(v);
+      if (fmtGrid && fmtGrid[r] && fmtGrid[r][c]) fmtCount++;
+    }
+    if (nonEmpty < 2) continue;
+    const nonEmptyRate = nonEmpty / W;
+    const distinctRate = seen.size / nonEmpty;
+    const fmtRate = fmtCount / nonEmpty;
+    const colScore = rowNonEmpty[r] >= majority ? 1 : 0;
+    // 数据量信号：标题行下方应有大量「数据样行」（非空率高）；深处数据行下方行数少
+    let dataLikeBelow = 0, rowsBelow = 0;
+    for (let rr = r + 1; rr < H; rr++) {
+      rowsBelow++;
+      if (rowNonEmpty[rr] / W >= 0.5) dataLikeBelow++;
+    }
+    const dataBelowRate = rowsBelow ? dataLikeBelow / rowsBelow : 0;
+
+    // 位置信号：字段标题行通常靠表格顶部（最多前面是分组表头/修订记录等少量前置行）
+    const positionScore = Math.max(0, 1 - r / 30);
+
+    const score =
+      nonEmptyRate * 2.0 +
+      distinctRate * 2.0 +
+      fmtRate * 2.0 +
+      colScore * 2.0 +
+      dataBelowRate * 1.5 +
+      positionScore * 2.0;
+
+    if (score > bestScore) { bestScore = score; best = r; }
+  }
+
+  // 阈值：明显不是字段标题行（空、重复、长文本、无格式、列数不符）则放弃
+  if (best < 0 || bestScore < 5.5) return -1;
+  return best;
+}
+
 async function renderHtmlTable(tblNode, ctx) {
   const trs = childrenOf(tblNode).filter((c) => nodeTag(c) === 'tr');
   const rows = [];
@@ -1226,29 +1320,24 @@ async function renderHtmlTable(tblNode, ctx) {
   let W = 0;
   for (const r of rows) for (const cell of r) W = Math.max(W, cell.start + cell.colspan);
   const grid = rows.map(() => new Array(W).fill(''));
+  const fmtGrid = rows.map(() => new Array(W).fill(0)); // 加粗信号（表头识别用）
   for (let r = 0; r < rows.length; r++) {
     for (const cell of rows[r]) {
       if (cell.vMerge === 'continue') continue; // 由上方 restart 前向填充
       const text = htmlToText(cell.html);
+      const isBold = /<strong>|<b>/i.test(cell.html);
       const spanRows = cell.vMerge === 'restart' ? 1 + countVMergeContinues(rows, r, cell.start) : 1;
       for (let rr = r; rr < r + spanRows && rr < rows.length; rr++) {
-        for (let cc = cell.start; cc < cell.start + cell.colspan; cc++) grid[rr][cc] = text;
+        for (let cc = cell.start; cc < cell.start + cell.colspan; cc++) {
+          grid[rr][cc] = text;
+          if (isBold) fmtGrid[rr][cc] = 1;
+        }
       }
     }
   }
 
-  // 标题行识别：优先取「所有列非空且各列字段名互不相同」的字段标题行（跳过整行合并的单值标题行、
-  // 以及含横向合并单元格的分组标题行）；若无全不重复的行（单层表头含合并单元格），
-  // 退回到「至少含 2 个不同字段名」的第一行，避免漏掉可筛选的表。
-  let headerIdx = -1;
-  for (let r = 0; r < grid.length; r++) {
-    if (grid[r].every((v) => v !== '') && new Set(grid[r]).size === grid[r].length) { headerIdx = r; break; }
-  }
-  if (headerIdx < 0) {
-    for (let r = 0; r < grid.length; r++) {
-      if (grid[r].every((v) => v !== '') && new Set(grid[r]).size >= 2) { headerIdx = r; break; }
-    }
-  }
+  // 标题行识别：打分制，自动忽略备注/修订记录/合并单元格等非字段标题行
+  const headerIdx = detectHeaderRow(grid, fmtGrid);
 
   // 筛选列 = 标题行非空的列；数据行 = 标题行以下；超过 15 行且存在筛选列 → 可筛选
   // 表头若含横向合并单元格（colspan），grid 会向前铺满导致同一字段名重复，按字段名去重
@@ -1272,7 +1361,7 @@ async function renderHtmlTable(tblNode, ctx) {
   const tableAttrs = [];
   if (filterable) {
     tableAttrs.push('data-filterable="1"');
-    tableAttrs.push(`data-filter-meta='${escapeHtml(JSON.stringify({ cols: filterCols, labels: filterLabels, headerIdx: headerIdx }))}'`);
+    tableAttrs.push(`data-filter-meta="${escapeHtml(JSON.stringify({ cols: filterCols, labels: filterLabels, headerIdx: headerIdx }))}"`);
   }
 
   const out = [tableAttrs.length ? `<table ${tableAttrs.join(' ')}>` : '<table>'];
@@ -1305,15 +1394,75 @@ async function renderHtmlTable(tblNode, ctx) {
   return out.join('\n');
 }
 
+// ===================== Excel 日期/时间格式处理 =====================
+// 内置数字格式 ID → 参考格式代码（用于判断是否日期/时间）
+const BUILTIN_NUMFMT = {
+  14: 'm/d/yyyy', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy',
+  18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss',
+  22: 'm/d/yyyy h:mm',
+  27: 'yyyy/m/d', 28: 'yyyy/m/d', 29: 'yyyy/m/d', 30: 'm/d/yy',
+  31: 'yyyy/m/d', 32: 'h:mm', 33: 'h:mm:ss', 34: 'h:mm', 35: 'h:mm:ss',
+  36: 'yyyy/m/d', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mmss.0',
+  50: 'yyyy/m/d', 51: 'yyyy/m/d', 52: 'yyyy/m/d', 53: 'yyyy/m/d',
+  54: 'yyyy/m/d', 55: 'yyyy/m/d', 56: 'yyyy/m/d', 57: 'yyyy/m/d', 58: 'yyyy/m/d'
+};
+
+// 判断 numFmtId 是否为日期/时间格式：返回 'date' / 'datetime' / null
+function classifyDateFmt(numFmtId, numFmts) {
+  const code = (numFmts && numFmts[numFmtId]) || BUILTIN_NUMFMT[numFmtId] || '';
+  if (!code) return null;
+  const hasY = /y/i.test(code);
+  const hasD = /d/i.test(code);
+  const hasH = /h/i.test(code) && !/\[h\]/i.test(code);
+  const hasS = /s/i.test(code) && !/\[h\]/i.test(code);
+  if (!hasY && !hasD) return null;   // 不是日期
+  return (hasH || hasS) ? 'datetime' : 'date';
+}
+
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+// Excel 日期序列号 → { y, mo, d, hh, mm, ss }（处理 1900 闰年 bug）
+function excelSerialToDateTime(serial) {
+  const n = Number(serial);
+  if (!isFinite(n) || n <= 0) return null;
+  const totalSec = Math.round(n * 86400);
+  let days = Math.floor(totalSec / 86400);
+  const secOfDay = totalSec - days * 86400;
+  if (days >= 60) days -= 1;  // 跳过 Excel 虚构的 1900-02-29
+  const date = new Date(Date.UTC(1899, 11, 31) + days * 86400000);
+  return {
+    y: date.getUTCFullYear(),
+    mo: date.getUTCMonth() + 1,
+    d: date.getUTCDate(),
+    hh: Math.floor(secOfDay / 3600),
+    mm: Math.floor((secOfDay % 3600) / 60),
+    ss: secOfDay % 60
+  };
+}
+
+function fmtDate(p) { return p.y + '-' + pad2(p.mo) + '-' + pad2(p.d); }
+function fmtDateTime(p) { return fmtDate(p) + ' ' + pad2(p.hh) + ':' + pad2(p.mm) + ':' + pad2(p.ss); }
+
+// .xls 单元格值 → 文本（Date 对象按是否含时间格式化为日期/日期时间）
+function xlsCellText(t) {
+  if (t instanceof Date) {
+    const hasTime = t.getHours() || t.getMinutes() || t.getSeconds() || t.getMilliseconds();
+    const p = { y: t.getFullYear(), mo: t.getMonth() + 1, d: t.getDate(), hh: t.getHours(), mm: t.getMinutes(), ss: t.getSeconds() };
+    return hasTime ? fmtDateTime(p) : fmtDate(p);
+  }
+  return String(t == null ? '' : t);
+}
+
 // ===================== 嵌入 Excel → HTML（颜色 + 合并单元格） =====================
 function parseStyles(xml) {
   const fills = [];
   const fonts = [];
   const cellXfs = [];
-  if (!xml) return { fills, fonts, cellXfs };
+  const numFmts = {};   // numFmtId → formatCode
+  if (!xml) return { fills, fonts, cellXfs, numFmts };
   const tree = new XMLParser(XML_OPTS).parse(xml);
   const root = tree.find((n) => nodeTag(n) === 'styleSheet');
-  if (!root) return { fills, fonts, cellXfs };
+  if (!root) return { fills, fonts, cellXfs, numFmts };
   const fillsEl = findChild(root, 'fills');
   if (fillsEl) {
     for (const fill of childrenOf(fillsEl).filter((c) => nodeTag(c) === 'fill')) {
@@ -1332,7 +1481,17 @@ function parseStyles(xml) {
   if (fontsEl) {
     for (const font of childrenOf(fontsEl).filter((c) => nodeTag(c) === 'font')) {
       const colorEl = findChild(font, 'color');
-      fonts.push(colorEl ? argbToCss(attr(colorEl, '@_rgb')) : null);
+      const color = colorEl ? argbToCss(attr(colorEl, '@_rgb')) : null;
+      const bold = !!findChild(font, 'b');
+      fonts.push({ color, bold });
+    }
+  }
+  const numFmtsEl = findChild(root, 'numFmts');
+  if (numFmtsEl) {
+    for (const nf of childrenOf(numFmtsEl).filter((c) => nodeTag(c) === 'numFmt')) {
+      const id = parseInt(attr(nf, '@_numFmtId') || '0', 10);
+      const code = attr(nf, '@_formatCode') || '';
+      if (id > 0) numFmts[id] = code;
     }
   }
   const cellXfsEl = findChild(root, 'cellXfs');
@@ -1340,13 +1499,14 @@ function parseStyles(xml) {
     for (const xf of childrenOf(cellXfsEl).filter((c) => nodeTag(c) === 'xf')) {
       const fillId = parseInt(attr(xf, '@_fillId') || '0', 10);
       const fontId = parseInt(attr(xf, '@_fontId') || '0', 10);
-      cellXfs.push({ fill: fills[fillId] || null, font: fonts[fontId] || null });
+      const numFmtId = parseInt(attr(xf, '@_numFmtId') || '0', 10);
+      cellXfs.push({ fill: fills[fillId] || null, font: fonts[fontId] || null, numFmtId });
     }
   }
-  return { fills, fonts, cellXfs };
+  return { fills, fonts, cellXfs, numFmts };
 }
 
-function parseSheetHtml(xml, shared, cellXfs) {
+function parseSheetHtml(xml, shared, cellXfs, numFmts) {
   const tree = new XMLParser(XML_OPTS).parse(xml);
   const root = tree.find((n) => nodeTag(n) === 'worksheet');
   if (!root) return null;
@@ -1378,7 +1538,18 @@ function parseSheetHtml(xml, shared, cellXfs) {
         }
         const si = parseInt(attr(c, '@_s') || '0', 10);
         const st = cellXfs[si] || {};
-        grid[r + ',' + col] = { text: val, fill: st.fill || null, font: st.font || null };
+        let text = val;
+        const fmtType = classifyDateFmt(st.numFmtId, numFmts);
+        if (fmtType && text !== '') {
+          const p = excelSerialToDateTime(text);
+          if (p) text = (fmtType === 'datetime') ? fmtDateTime(p) : fmtDate(p);
+        }
+        grid[r + ',' + col] = {
+          text,
+          fill: st.fill || null,
+          font: (st.font && st.font.color) || null,
+          bold: !!(st.font && st.font.bold)
+        };
         if (r > maxR) maxR = r;
         if (col > maxC) maxC = col;
       }
@@ -1450,24 +1621,31 @@ function renderXlsxHtmlTable(rows, merges, allowFilter) {
   // 前向填充的逻辑网格（合并区域用左上角值铺满、空白规范化），用于表头识别与字段筛选值
   const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   const grid = rows.map((row) => row.map((cell) => norm(cell && cell.text)));
+  const fmtGrid = rows.map((row) => row.map((cell) => (cell && (cell.bold || cell.fill)) ? 1 : 0));
   for (const m of merges) {
     const val = grid[m.r1 - 1][m.c1 - 1];
+    const fval = fmtGrid[m.r1 - 1][m.c1 - 1];
     for (let r = m.r1 - 1; r < m.r2; r++) {
-      for (let c = m.c1 - 1; c < m.c2; c++) grid[r][c] = val;
+      for (let c = m.c1 - 1; c < m.c2; c++) { grid[r][c] = val; fmtGrid[r][c] = fval; }
     }
   }
 
-  // 标题行识别：优先取「所有列非空且各列字段名互不相同」的字段标题行（跳过整行合并的单值标题行、
-  // 以及含横向合并单元格的分组标题行）；若无全不重复的行（单层表头含合并单元格），
-  // 退回到「至少含 2 个不同字段名」的第一行，避免漏掉可筛选的表。
-  let headerIdx = -1;
-  for (let r = 0; r < H; r++) {
-    if (grid[r].every((v) => v !== '') && new Set(grid[r]).size === grid[r].length) { headerIdx = r; break; }
-  }
-  if (headerIdx < 0) {
-    for (let r = 0; r < H; r++) {
-      if (grid[r].every((v) => v !== '') && new Set(grid[r]).size >= 2) { headerIdx = r; break; }
+  // 标题行识别：打分制，自动忽略备注/修订记录/合并单元格等非字段标题行
+  const headerIdx = detectHeaderRow(grid, fmtGrid);
+
+  // 计算每列合理宽度（从标题行起算，忽略表名/备注等前置行；中文≈13px、ASCII≈7px，加 padding，最短 32px、单格贡献封顶 180px）
+  const startRow = headerIdx >= 0 ? headerIdx : 0;
+  const colWidths = [];
+  for (let c = 0; c < W; c++) {
+    let maxW = 0;
+    for (let r = startRow; r < H; r++) {
+      const s = grid[r][c] || '';
+      let w = 0;
+      for (const ch of s) w += /[⺀-鿿豈-﫿＀-￯]/.test(ch) ? 13 : 7;
+      if (w > 180) w = 180;  // 单个单元格对列宽的最大贡献，超长文本靠换行而非无限撑宽
+      if (w > maxW) maxW = w;
     }
+    colWidths.push(Math.max(32, Math.min(maxW + 20, 320)));
   }
 
   // 筛选列 = 标题行非空的列；数据行 = 标题行以下；超过 15 行且存在筛选列 → 可筛选
@@ -1492,10 +1670,11 @@ function renderXlsxHtmlTable(rows, merges, allowFilter) {
   const tableAttrs = [];
   if (filterable) {
     tableAttrs.push('data-filterable="1"');
-    tableAttrs.push(`data-filter-meta='${escapeHtml(JSON.stringify({ cols: filterCols, labels: filterLabels, headerIdx: headerIdx }))}'`);
+    tableAttrs.push(`data-filter-meta="${escapeHtml(JSON.stringify({ cols: filterCols, labels: filterLabels, headerIdx: headerIdx }))}"`);
   }
 
-  const lines = [tableAttrs.length ? `<table ${tableAttrs.join(' ')}>` : '<table>'];
+  const colgroup = '<colgroup>' + colWidths.map((w) => `<col style="width:${w}px">`).join('') + '</colgroup>';
+  const lines = [`<table class="xlsx-table" style="table-layout:fixed;width:auto"${tableAttrs.length ? ' ' + tableAttrs.join(' ') : ''}>`, colgroup];
   for (let r = 0; r < H; r++) {
     const rowAttrs = [];
     if (filterable) {
@@ -1533,12 +1712,217 @@ async function renderXlsxHtml(buf, label, allowFilter) {
   const shared = parseSharedStrings(await zipString(zip, 'xl/sharedStrings.xml'));
   const sheetXml = await zipString(zip, pickSheet(zip));
   const styles = parseStyles(await zipString(zip, 'xl/styles.xml'));
-  const parsed = parseSheetHtml(sheetXml, shared, styles.cellXfs);
+  const parsed = parseSheetHtml(sheetXml, shared, styles.cellXfs, styles.numFmts);
   if (!parsed || !parsed.rows.length) return '';
   const { rows, merges } = trimSheetHtml(parsed.rows, parsed.merges);
   if (!rows.length) return '';
   const table = renderXlsxHtmlTable(rows, merges, allowFilter);
   return table;
+}
+
+// 解析 CSV 文本为二维字符串数组（支持引号包裹的逗号、转义引号、CRLF/LF，去掉 BOM）
+function parseCsv(text) {
+  const s = String(text || '').replace(/^﻿/, '');
+  const rows = [];
+  let row = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (s[i + 1] === '"') { cur += '"'; i++; }
+        else inQuotes = false;
+      } else cur += ch;
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cur); cur = '';
+    } else if (ch === '\n') {
+      row.push(cur); cur = '';
+      rows.push(row); row = [];
+    } else if (ch === '\r') {
+      if (s[i + 1] === '\n') i++;
+      row.push(cur); cur = '';
+      rows.push(row); row = [];
+    } else {
+      cur += ch;
+    }
+  }
+  row.push(cur); rows.push(row);
+  while (rows.length && rows[rows.length - 1].every((c) => c === '')) rows.pop();
+  return rows;
+}
+
+// CSV 文本 → 高保真 HTML 表格（复用嵌入 Excel 的表格渲染，含字段筛选）
+function convertCsvToHtml(text, allowFilter) {
+  const rawRows = parseCsv(text);
+  if (!rawRows.length) return '';
+  const rows = rawRows.map((r) => r.map((t) => ({ text: t || '', fill: undefined, font: undefined })));
+  return renderXlsxHtmlTable(rows, [], allowFilter !== false);
+}
+
+// 列出 xlsx 的所有工作表（名称 + 文件路径）
+async function listXlsxSheets(buf) {
+  const zip = await JSZip.loadAsync(buf);
+  const workbookXml = await zipString(zip, 'xl/workbook.xml');
+  const rels = parseRels(await zipString(zip, 'xl/_rels/workbook.xml.rels'));
+  const sheets = [];
+  if (workbookXml) {
+    const tree = new XMLParser(XML_OPTS).parse(workbookXml);
+    const root = tree.find((n) => nodeTag(n) === 'workbook');
+    const sheetsNode = root ? findChild(root, 'sheets') : null;
+    if (sheetsNode) {
+      for (const c of childrenOf(sheetsNode)) {
+        if (nodeTag(c) !== 'sheet') continue;
+        const name = attr(c, '@_name') || '';
+        const rId = attr(c, '@_id') || '';
+        const rel = rels[rId];
+        let target = rel ? rel.target : '';
+        if (target) {
+          target = target.replace(/^\/+/, '');
+          if (!/^xl\//.test(target)) target = 'xl/' + target;
+        }
+        sheets.push({ name, path: target });
+      }
+    }
+  }
+  // 兜底：按 sheetN.xml 顺序
+  if (!sheets.length) {
+    const names = Object.keys(zip.files).filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort();
+    sheets.push(...names.map((p, i) => ({ name: 'Sheet' + (i + 1), path: p })));
+  }
+  // 只保留有内容的 Sheet（存在带值的单元格），空 Sheet 不参与选择/转换
+  const withContent = [];
+  for (const sh of sheets) {
+    if (!sh.path) { withContent.push(sh); continue; }
+    const xml = await zipString(zip, sh.path);
+    if (xml && (/<v>[^<]/i.test(xml) || /<is\b/i.test(xml))) withContent.push(sh);
+  }
+  return withContent;
+}
+
+// xlsx buffer → 高保真 HTML（支持筛选多个工作表，按名称作为标题拼接）
+async function convertXlsxToHtml(buf, allowFilter, sheetIndexes) {
+  const zip = await JSZip.loadAsync(buf);
+  const shared = parseSharedStrings(await zipString(zip, 'xl/sharedStrings.xml'));
+  const styles = parseStyles(await zipString(zip, 'xl/styles.xml'));
+  const allSheets = await listXlsxSheets(buf);
+  const selected = (sheetIndexes && sheetIndexes.length) ? sheetIndexes.map((i) => allSheets[i]).filter(Boolean) : allSheets;
+  const parts = [];
+  for (const sh of selected) {
+    if (!sh.path) continue;
+    const sheetXml = await zipString(zip, sh.path);
+    if (!sheetXml) continue;
+    const parsed = parseSheetHtml(sheetXml, shared, styles.cellXfs, styles.numFmts);
+    if (!parsed || !parsed.rows.length) continue;
+    const { rows, merges } = trimSheetHtml(parsed.rows, parsed.merges);
+    if (!rows.length) continue;
+    const table = renderXlsxHtmlTable(rows, merges, allowFilter !== false);
+    if (!table) continue;
+    if (selected.length > 1) {
+      parts.push(`<h2 class="sheet-title">${escapeHtml(sh.name)}</h2>\n${table}`);
+    } else {
+      parts.push(table);
+    }
+  }
+  return parts.join('\n');
+}
+
+// xlsx → 每个工作表独立 HTML 段（[{ name, html }]），供「按 Sheet 分屏」使用
+async function convertXlsxToHtmlSheets(buf, allowFilter, sheetIndexes) {
+  const zip = await JSZip.loadAsync(buf);
+  const shared = parseSharedStrings(await zipString(zip, 'xl/sharedStrings.xml'));
+  const styles = parseStyles(await zipString(zip, 'xl/styles.xml'));
+  const allSheets = await listXlsxSheets(buf);
+  const indexes = (sheetIndexes && sheetIndexes.length) ? sheetIndexes : allSheets.map((_, i) => i);
+  const out = [];
+  for (const i of indexes) {
+    const sh = allSheets[i];
+    if (!sh || !sh.path) continue;
+    const sheetXml = await zipString(zip, sh.path);
+    if (!sheetXml) continue;
+    const parsed = parseSheetHtml(sheetXml, shared, styles.cellXfs, styles.numFmts);
+    if (!parsed || !parsed.rows.length) continue;
+    const { rows, merges } = trimSheetHtml(parsed.rows, parsed.merges);
+    if (!rows.length) continue;
+    const table = renderXlsxHtmlTable(rows, merges, allowFilter !== false);
+    if (!table) continue;
+    out.push({ name: sh.name, html: table, index: i });
+  }
+  return out;
+}
+
+// .xls（老版二进制 Excel）支持：懒加载 SheetJS
+let _xlsxLib = null;
+function xlsxLib() {
+  if (!_xlsxLib) _xlsxLib = require('xlsx');
+  return _xlsxLib;
+}
+
+// .xls 中「有内容」的工作表名列表（过滤空 Sheet）
+function xlsContentSheetNames(wb) {
+  const XLSX = xlsxLib();
+  return wb.SheetNames.filter((name) => {
+    const ws = wb.Sheets[name];
+    if (!ws) return false;
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+    return rows.some((r) => r.some((c) => c !== '' && c != null));
+  });
+}
+
+// 列出 .xls 的所有工作表名称（仅含有内容的 Sheet）
+function listXlsSheets(buf) {
+  const XLSX = xlsxLib();
+  const wb = XLSX.read(buf, { type: 'buffer' });
+  return xlsContentSheetNames(wb).map((name) => ({ name }));
+}
+
+// .xls buffer → 高保真 HTML（多个工作表按名称作为标题拼接）
+function convertXlsToHtml(buf, allowFilter, sheetIndexes) {
+  const XLSX = xlsxLib();
+  const wb = XLSX.read(buf, { type: 'buffer', cellDates: true });
+  const names = xlsContentSheetNames(wb);
+  const selected = (sheetIndexes && sheetIndexes.length) ? sheetIndexes.map((i) => names[i]).filter(Boolean) : names;
+  const parts = [];
+  for (const name of selected) {
+    const ws = wb.Sheets[name];
+    if (!ws) continue;
+    const rawRows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+    while (rawRows.length && rawRows[rawRows.length - 1].every((c) => c === '' || c == null)) rawRows.pop();
+    if (!rawRows.length) continue;
+    const rows = rawRows.map((r) => r.map((t) => ({ text: xlsCellText(t), fill: undefined, font: undefined })));
+    const merges = (ws['!merges'] || []).map((m) => ({ r1: m.s.r + 1, c1: m.s.c + 1, r2: m.e.r + 1, c2: m.e.c + 1 }));
+    const table = renderXlsxHtmlTable(rows, merges, allowFilter !== false);
+    if (!table) continue;
+    if (selected.length > 1) parts.push(`<h2 class="sheet-title">${escapeHtml(name)}</h2>\n${table}`);
+    else parts.push(table);
+  }
+  return parts.join('\n');
+}
+
+// .xls → 每个工作表独立 HTML 段（[{ name, html }]）
+function convertXlsToHtmlSheets(buf, allowFilter, sheetIndexes) {
+  const XLSX = xlsxLib();
+  const wb = XLSX.read(buf, { type: 'buffer', cellDates: true });
+  const names = xlsContentSheetNames(wb);
+  const indexes = (sheetIndexes && sheetIndexes.length) ? sheetIndexes : names.map((_, i) => i);
+  const out = [];
+  for (const i of indexes) {
+    const name = names[i];
+    if (name == null) continue;
+    const ws = wb.Sheets[name];
+    if (!ws) continue;
+    const rawRows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+    while (rawRows.length && rawRows[rawRows.length - 1].every((c) => c === '' || c == null)) rawRows.pop();
+    if (!rawRows.length) continue;
+    const rows = rawRows.map((r) => r.map((t) => ({ text: xlsCellText(t), fill: undefined, font: undefined })));
+    const merges = (ws['!merges'] || []).map((m) => ({ r1: m.s.r + 1, c1: m.s.c + 1, r2: m.e.r + 1, c2: m.e.c + 1 }));
+    const table = renderXlsxHtmlTable(rows, merges, allowFilter !== false);
+    if (!table) continue;
+    out.push({ name, html: table, index: i });
+  }
+  return out;
 }
 
 // ===================== 文档主体遍历 =====================
@@ -1632,4 +2016,4 @@ async function convertDocxToHtml(docxPath, opts) {
   return convertDocxToMarkdown(docxPath, Object.assign({ htmlTables: true }, opts || {}));
 }
 
-module.exports = { convertDocxToMarkdown, convertDocxToHtml };
+module.exports = { convertDocxToMarkdown, convertDocxToHtml, convertXlsxToHtml, convertXlsxToHtmlSheets, convertCsvToHtml, listXlsxSheets, convertXlsToHtml, convertXlsToHtmlSheets, listXlsSheets };

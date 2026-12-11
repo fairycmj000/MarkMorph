@@ -15,7 +15,8 @@
     "jszip": "^3.10.1",
     "marked": "^18.0.2",
     "pdf-lib": "^1.17.1",
-    "sharp": "^0.34.5"
+    "sharp": "^0.34.5",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "electron": "^35.0.0",

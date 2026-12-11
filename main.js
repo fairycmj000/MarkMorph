@@ -4,17 +4,19 @@ app.commandLine.appendSwitch('js-flags', '--max-old-space-size=8192');
 const path = require('path');
 const fs = require('fs');
 const { PDFDocument, PDFName, PDFArray, PDFDict, PDFHexString, PDFNull, PDFNumber } = require('pdf-lib');
-const { buildHtml, buildMergedHtml, extractHeadings, buildDocx, extractMermaidBlocks, hasWideTable } = require('./converter');
+const { buildHtml, buildMergedHtml, extractHeadings, buildDocx, extractMermaidBlocks, hasWideTable, renderBody } = require('./converter');
 const { Packer } = require('docx');
 const sharp = require('sharp');
 const { pathToFileURL } = require('url');
-const { convertDocxToMarkdown, convertDocxToHtml } = require('./docx2md');
+const { convertDocxToMarkdown, convertDocxToHtml, convertXlsxToHtml, convertXlsxToHtmlSheets, convertCsvToHtml, listXlsxSheets, convertXlsToHtml, convertXlsToHtmlSheets, listXlsSheets } = require('./docx2md');
 
 // Mermaid 库本地化：随应用分发的本地 mermaid.min.js，避免依赖 CDN
 const MERMAID_SRC = pathToFileURL(path.join(__dirname, 'renderer', 'mermaid.min.js')).href;
 
 let mainWindow = null;
 let pendingOpenPaths = []; // 双击 .md 关联打开时，待预览的文件绝对路径（可同时选中多个）
+let filterEnabled = true;  // 是否给表格添加筛选项（默认打开，渲染层可切换）
+let excelSplitMode = false; // Excel 多 Sheet：false=合并为一个文件，true=每个 Sheet 拆为虚拟文件分屏
 
 // 从命令行参数中提取 markdown 文件路径（文件关联 / 拖到 exe 打开时由系统传入，可同时选中多个）
 function extractMdPaths(args) {
@@ -229,6 +231,22 @@ async function loadHtmlIntoWindow(win, html) {
     try { fs.unlinkSync(tmpFile); } catch (e) {}
   }
 }
+
+// 缩放超宽表格到页面内容宽度（避免 PDF 里表格被压缩、列宽比例被破坏）；printToPDF 前调用
+async function fitWideTablesForPdf(win, useA3) {
+  const pageWmm = useA3 ? 297 : 210;  // A3/A4 纵向纸张宽度
+  const contentWpx = Math.round((pageWmm - 40) * 96 / 25.4);  // 减去左右各 20mm 边距
+  await win.webContents.executeJavaScript(`
+    (() => {
+      const avail = ${contentWpx};
+      document.querySelectorAll('table').forEach(function(t) {
+        const w = t.scrollWidth || t.offsetWidth || 0;
+        if (w > avail + 2) t.style.zoom = (avail / w).toFixed(4);
+      });
+    })()
+  `);
+}
+
 
 // 读取本地 .md 文件并返回内容（文件关联双击打开时由渲染层调用）
 ipcMain.handle('read-md-file', async (_, filePath) => {
@@ -717,13 +735,30 @@ function mergeMarkdown(files) {
   }).join('\n\n---\n\n');
 }
 
+// 多个文件（md/docx/html/xlsx/csv）统一转为 HTML 并按文档名作为一级标题拼接：
+// raw=true 的文件已是原始 HTML，直接使用；否则按 markdown 渲染
+function mergeAllToHtml(files) {
+  return (files || []).map(f => {
+    const title = (f.name || '').replace(/\.[^.]+$/, '').trim();
+    const header = title ? `<h1>${title}</h1>\n` : '';
+    const body = f.raw ? (f.content || '') : renderBody(f.content || '', f.srcPath ? path.dirname(f.srcPath) : '');
+    return header + body;
+  }).join('\n<hr>\n');
+}
+
 // 导出：多个 markdown 自上而下合并为 PDF
 ipcMain.handle('convert-merge-pdf', async (event, { files, filename }) => {
-  let mergedMd = mergeMarkdown(files);
-  let html = buildHtml(mergedMd, '');
-  const headings = extractHeadings(mergedMd);
-  const useA3 = hasWideTable(mergedMd);
-  mergedMd = null; // 释放大字符串，降低后续渲染峰值内存
+  const hasRaw = (files || []).some(f => f.raw);
+  let html, useA3;
+  if (hasRaw) {
+    const mergedHtml = mergeAllToHtml(files);
+    html = buildHtml(mergedHtml, '', undefined, true);
+    useA3 = hasWideTable(mergedHtml);
+  } else {
+    const mergedMd = mergeMarkdown(files);
+    html = buildHtml(mergedMd, '');
+    useA3 = hasWideTable(mergedMd);
+  }
 
   const hidden = new BrowserWindow({
     show: false,
@@ -747,6 +782,8 @@ ipcMain.handle('convert-merge-pdf', async (event, { files, filename }) => {
         setTimeout(check, 500);
       })
     `);
+
+    await fitWideTablesForPdf(hidden, useA3);
 
     const headingData = await hidden.webContents.executeJavaScript(`
       (() => {
@@ -789,6 +826,9 @@ ipcMain.handle('convert-merge-pdf', async (event, { files, filename }) => {
 // 导出：多个 markdown 自上而下合并为 Word
 ipcMain.handle('convert-merge-word', async (event, { files, filename }) => {
   try {
+    if ((files || []).some(f => f.raw)) {
+      return { error: 'Word 合并仅支持 Markdown（.md）文件，请移除 HTML / Excel / CSV 文件' };
+    }
     let mergedMd = mergeMarkdown(files);
     const mermaidImages = await renderMermaidToPngs(mergedMd);
     const doc = buildDocx(mergedMd, mermaidImages, '');
@@ -1122,7 +1162,9 @@ ipcMain.handle('convert-docx-to-md', async (event, srcPath) => {
 ipcMain.handle('convert-docx-to-html', async (event, srcPath, opts) => {
   try {
     safeLog('convert-docx-to-html handler called, srcPath:', srcPath);
-    const { markdown, images, stats } = await convertDocxToHtml(srcPath, opts);
+    const effectiveOpts = Object.assign({}, opts || {});
+    if (!filterEnabled) effectiveOpts.filterable = false;
+    const { markdown, images, stats } = await convertDocxToHtml(srcPath, effectiveOpts);
     const baseName = path.basename(srcPath, path.extname(srcPath));
     const inlineMarkdown = inlineDocxImages(markdown, images);
     const html = buildHtml(inlineMarkdown, '');
@@ -1186,7 +1228,7 @@ ipcMain.handle('save-docx-html', async (event, srcPath, editedHtml) => {
     if (editedHtml != null && editedHtml !== '') {
       html = editedHtml;
     } else {
-      const { markdown, images } = await convertDocxToHtml(srcPath);
+      const { markdown, images } = await convertDocxToHtml(srcPath, { filterable: filterEnabled });
       html = buildHtml(inlineDocxImages(markdown, images), '');
     }
 
@@ -1273,5 +1315,262 @@ ipcMain.handle('save-docx-pdf', async (event, srcPath) => {
   } catch (error) {
     safeLog('save-docx-pdf error:', error);
     throw error;
+  }
+});
+
+// ====== Excel / CSV → HTML / PDF ======
+// 列出 xlsx 的所有工作表
+ipcMain.handle('list-excel-sheets', async (event, srcPath) => {
+  try {
+    const ext = path.extname(srcPath).toLowerCase();
+    const buf = fs.readFileSync(srcPath);
+    let sheets;
+    if (ext === '.xlsx') sheets = await listXlsxSheets(buf);
+    else if (ext === '.xls') sheets = listXlsSheets(buf);
+    else sheets = [];
+    return { sheets: sheets.map((s) => s.name) };
+  } catch (error) {
+    safeLog('list-excel-sheets error:', error);
+    return { error: error && error.message ? error.message : String(error) };
+  }
+});
+
+// 读取 Excel/CSV → 预览 HTML（多 Sheet 按名称拼接）
+ipcMain.handle('convert-excel-to-html', async (event, srcPath, sheetIndexes, allowFilter) => {
+  try {
+    const ext = path.extname(srcPath).toLowerCase();
+    const baseName = path.basename(srcPath, ext);
+    const filterable = (allowFilter === undefined) ? filterEnabled : !!allowFilter;
+    let tableHtml = '';
+    if (ext === '.xlsx') {
+      tableHtml = await convertXlsxToHtml(fs.readFileSync(srcPath), filterable, sheetIndexes);
+    } else if (ext === '.xls') {
+      tableHtml = convertXlsToHtml(fs.readFileSync(srcPath), filterable, sheetIndexes);
+    } else if (ext === '.csv') {
+      tableHtml = convertCsvToHtml(fs.readFileSync(srcPath, 'utf-8'), filterable);
+    } else {
+      return { error: '不支持的文件格式' };
+    }
+    if (!tableHtml) return { error: '未能解析出表格内容' };
+    const html = buildHtml(tableHtml, '', undefined, true);
+    return { html, tableHtml, baseName };
+  } catch (error) {
+    safeLog('convert-excel-to-html error:', error);
+    return { error: error && error.message ? error.message : String(error) };
+  }
+});
+
+// 保存 Excel/CSV → HTML
+ipcMain.handle('save-excel-html', async (event, srcPath, sheetIndexes) => {
+  try {
+    const ext = path.extname(srcPath).toLowerCase();
+    const baseName = path.basename(srcPath, ext);
+    let tableHtml = '';
+    if (ext === '.xlsx') {
+      tableHtml = await convertXlsxToHtml(fs.readFileSync(srcPath), filterEnabled, sheetIndexes);
+    } else if (ext === '.xls') {
+      tableHtml = convertXlsToHtml(fs.readFileSync(srcPath), filterEnabled, sheetIndexes);
+    } else if (ext === '.csv') {
+      tableHtml = convertCsvToHtml(fs.readFileSync(srcPath, 'utf-8'), filterEnabled);
+    } else {
+      return { error: '不支持的文件格式' };
+    }
+    const html = buildHtml(tableHtml, '', undefined, true);
+    const { filePath, canceled } = await dialog.showSaveDialog({
+      defaultPath: baseName + '.html',
+      filters: [{ name: 'HTML', extensions: ['html'] }]
+    });
+    if (canceled || !filePath) return { success: false };
+    fs.writeFileSync(filePath, html, 'utf-8');
+    shell.openPath(filePath);
+    return { success: true, filePath };
+  } catch (error) {
+    safeLog('save-excel-html error:', error);
+    return { error: error && error.message ? error.message : String(error) };
+  }
+});
+
+// 保存 Excel/CSV → PDF
+ipcMain.handle('save-excel-pdf', async (event, srcPath, sheetIndexes) => {
+  try {
+    const ext = path.extname(srcPath).toLowerCase();
+    const baseName = path.basename(srcPath, ext);
+    let tableHtml = '';
+    if (ext === '.xlsx') {
+      tableHtml = await convertXlsxToHtml(fs.readFileSync(srcPath), false, sheetIndexes);
+    } else if (ext === '.xls') {
+      tableHtml = convertXlsToHtml(fs.readFileSync(srcPath), false, sheetIndexes);
+    } else if (ext === '.csv') {
+      tableHtml = convertCsvToHtml(fs.readFileSync(srcPath, 'utf-8'), false);
+    } else {
+      return { error: '不支持的文件格式' };
+    }
+    const html = buildHtml(tableHtml, '', undefined, true);
+    // 按列数判断 A3/A4：列多时用 A3 避免压缩
+    const colMatch = tableHtml.match(/data-f(\d+)=/g);
+    const maxCol = colMatch ? Math.max.apply(null, colMatch.map((x) => parseInt(x.match(/\d+/)[0], 10))) : 0;
+    const pageSize = maxCol > 8 ? 'A3' : 'A4';
+    const hidden = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
+    try {
+      await loadHtmlIntoWindow(hidden, html);
+      const { filePath, canceled } = await dialog.showSaveDialog({
+        defaultPath: baseName + '.pdf',
+        filters: [{ name: 'PDF', extensions: ['pdf'] }]
+      });
+      if (canceled || !filePath) return { success: false };
+      await fitWideTablesForPdf(hidden, pageSize === 'A3');
+      const pdf = await hidden.webContents.printToPDF({ pageSize, printBackground: true });
+      fs.writeFileSync(filePath, pdf);
+      shell.openPath(filePath);
+      return { success: true, filePath };
+    } finally {
+      hidden.destroy();
+    }
+  } catch (error) {
+    safeLog('save-excel-pdf error:', error);
+    return { error: error && error.message ? error.message : String(error) };
+  }
+});
+
+// 读取 HTML 文件（提取 body + 内联相对图片），供多文件入口预览/合并；
+// 含 <script> 的交互 HTML 额外返回 fullHtml（完整 head+body+内联图片），供 iframe 隔离还原
+ipcMain.handle('read-html-file', async (event, srcPath) => {
+  try {
+    const content = fs.readFileSync(srcPath, 'utf-8');
+    const basedir = path.dirname(srcPath);
+    const interactive = /<script\b/i.test(content);
+    const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml' };
+    // 把本地相对资源内联，保证交互 HTML 在 iframe/Blob 中自包含还原（图片 / 样式 / 脚本）
+    const inlineLocalAssets = (html) => {
+      let out = html;
+      // 1) <img src>
+      out = out.replace(/(<img\b[^>]*?\bsrc=["'])([^"']+)(["'])/gi, (whole, pre, src, post) => {
+        if (/^(https?:|data:|file:)/i.test(src) || path.isAbsolute(src)) return whole;
+        const p = path.resolve(basedir, src);
+        if (!fs.existsSync(p)) return whole;
+        try {
+          const buf = fs.readFileSync(p);
+          const ext = path.extname(p).toLowerCase();
+          return pre + 'data:' + (MIME[ext] || 'image/png') + ';base64,' + buf.toString('base64') + post;
+        } catch (e) { return whole; }
+      });
+      // 2) <link rel="stylesheet" href> → <style>
+      out = out.replace(/<link\b[^>]*?href=["']([^"']+)["'][^>]*?\/?>/gi, (whole, href) => {
+        if (!/\brel\s*=\s*["']?stylesheet/i.test(whole)) return whole;
+        if (/^(https?:|data:|file:)/i.test(href) || path.isAbsolute(href)) return whole;
+        const p = path.resolve(basedir, href);
+        if (!fs.existsSync(p)) return whole;
+        try { return '<style>' + fs.readFileSync(p, 'utf-8') + '</style>'; } catch (e) { return whole; }
+      });
+      // 3) <script src> → 内联（模块脚本保持原样）
+      out = out.replace(/<script\b([^>]*?)src=["']([^"']+)["']([^>]*)>\s*<\/script>/gi, (whole, pre, src, post) => {
+        if (/type\s*=\s*["']?module/i.test(pre)) return whole;
+        if (/^(https?:|data:|file:)/i.test(src) || path.isAbsolute(src)) return whole;
+        const p = path.resolve(basedir, src);
+        if (!fs.existsSync(p)) return whole;
+        try { return '<script' + pre + post + '>\n' + fs.readFileSync(p, 'utf-8') + '\n</script>'; } catch (e) { return whole; }
+      });
+      return out;
+    };
+    let body = content;
+    const m = content.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+    if (m) body = m[1];
+    body = inlineLocalAssets(body);
+    const fullHtml = interactive ? inlineLocalAssets(content) : '';
+    return { content: body, fullHtml, interactive, baseName: path.basename(srcPath, path.extname(srcPath)) };
+  } catch (error) {
+    safeLog('read-html-file error:', error);
+    return { error: error && error.message ? error.message : String(error) };
+  }
+});
+
+// 原始 HTML（.html 的 body / Excel 表格）→ 完整 HTML 文档（用于多文件分屏预览）
+ipcMain.handle('preview-raw-html', async (event, rawHtml) => {
+  try {
+    return buildHtml(String(rawHtml || ''), '', undefined, true);
+  } catch (error) {
+    safeLog('preview-raw-html error:', error);
+    return { error: error && error.message ? error.message : String(error) };
+  }
+});
+
+// 筛选项开关：控制生成的 HTML 是否给表格添加筛选项
+ipcMain.handle('set-filter-enabled', async (event, enabled) => {
+  filterEnabled = !!enabled;
+  return { success: true, filterEnabled };
+});
+
+// Excel 多 Sheet 模式开关：false=合并为一个文件，true=按 Sheet 拆为虚拟文件分屏
+ipcMain.handle('set-excel-split-mode', async (event, enabled) => {
+  excelSplitMode = !!enabled;
+  return { success: true, excelSplitMode };
+});
+
+// 读取 Excel → 每个工作表独立 HTML（供「按 Sheet 分屏」预览/下载）
+ipcMain.handle('convert-excel-to-html-split', async (event, srcPath, sheetIndexes, allowFilter) => {
+  try {
+    const ext = path.extname(srcPath).toLowerCase();
+    const baseName = path.basename(srcPath, ext);
+    const filterable = (allowFilter === undefined) ? filterEnabled : !!allowFilter;
+    let sheets = [];
+    if (ext === '.xlsx') {
+      sheets = await convertXlsxToHtmlSheets(fs.readFileSync(srcPath), filterable, sheetIndexes);
+    } else if (ext === '.xls') {
+      sheets = convertXlsToHtmlSheets(fs.readFileSync(srcPath), filterable, sheetIndexes);
+    } else {
+      return { error: '不支持的文件格式' };
+    }
+    if (!sheets || !sheets.length) return { error: '未能解析出表格内容' };
+    return { baseName, sheets };
+  } catch (error) {
+    safeLog('convert-excel-to-html-split error:', error);
+    return { error: error && error.message ? error.message : String(error) };
+  }
+});
+
+// 下载原始 HTML 内容为完整 .html（多文件分屏 html/excel 单独下载）
+ipcMain.handle('save-raw-html', async (event, rawHtml, filename) => {
+  try {
+    const html = buildHtml(String(rawHtml || ''), '', undefined, true);
+    const baseName = (filename || 'document').replace(/\.[^.]+$/, '');
+    const { filePath, canceled } = await dialog.showSaveDialog({
+      defaultPath: baseName + '.html',
+      filters: [{ name: 'HTML', extensions: ['html'] }]
+    });
+    if (canceled || !filePath) return { success: false };
+    fs.writeFileSync(filePath, html, 'utf-8');
+    shell.openPath(filePath);
+    return { success: true, filePath };
+  } catch (error) {
+    safeLog('save-raw-html error:', error);
+    return { error: error && error.message ? error.message : String(error) };
+  }
+});
+
+// 下载原始 HTML 内容为 PDF
+ipcMain.handle('save-raw-pdf', async (event, rawHtml, filename) => {
+  try {
+    const html = buildHtml(String(rawHtml || ''), '', undefined, true);
+    const baseName = (filename || 'document').replace(/\.[^.]+$/, '');
+    const hidden = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
+    try {
+      await loadHtmlIntoWindow(hidden, html);
+      const { filePath, canceled } = await dialog.showSaveDialog({
+        defaultPath: baseName + '.pdf',
+        filters: [{ name: 'PDF', extensions: ['pdf'] }]
+      });
+      if (canceled || !filePath) return { success: false };
+      const useA3 = hasWideTable(String(rawHtml || ''));
+      await fitWideTablesForPdf(hidden, useA3);
+      const pdf = await hidden.webContents.printToPDF({ pageSize: useA3 ? 'A3' : 'A4', printBackground: true });
+      fs.writeFileSync(filePath, pdf);
+      shell.openPath(filePath);
+      return { success: true, filePath };
+    } finally {
+      hidden.destroy();
+    }
+  } catch (error) {
+    safeLog('save-raw-pdf error:', error);
+    return { error: error && error.message ? error.message : String(error) };
   }
 });

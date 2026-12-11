@@ -6,3 +6,5 @@ dist/
 
 # Playwright 测试临时产物
 .playwright-mcp/
+
+_tmp/

@@ -161,11 +161,11 @@ function renderBody(mdContent, basedir) {
   return groupImageRows(marked.parse(mdContent, { renderer }));
 }
 
-function buildHtml(mdContent, basedir, mermaidSrc) {
+function buildHtml(mdContent, basedir, mermaidSrc, raw) {
   const useA3 = hasWideTable(mdContent);
   // Mermaid 库本地化：默认加载随应用分发的本地文件，避免依赖 CDN（jsdelivr 在国内常被重置连接）
   const MERMAID_SRC = mermaidSrc || pathToFileURL(path.join(__dirname, 'renderer', 'mermaid.min.js')).href;
-  const bodyHtml = renderBody(mdContent, basedir);
+  const bodyHtml = raw ? mdContent : renderBody(mdContent, basedir);
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -743,6 +743,12 @@ ${bodyHtml}
     var toc = document.getElementById('toc');
     var tocWrapper = document.getElementById('toc-wrapper');
     var headings = Array.from(document.querySelectorAll('#main h1, #main h2, #main h3, #main h4, #main h5, #main h6'));
+    // 无任何标题（如纯表格的 Excel / 单 Sheet 分屏）时，隐藏左侧目录栏，正文占满宽度
+    if (headings.length === 0) {
+      document.body.classList.add('collapsed');
+      var _expandBtn = document.getElementById('expand-btn');
+      if (_expandBtn) _expandBtn.style.display = 'none';
+    }
     var tocItems = [];
     var clickLockLink = null, clickLockUntil = 0; // 点击跳转时短暂锁定高亮，避免平滑滚动中被 scroll 监听覆盖到父级/同级
 
@@ -1274,8 +1280,8 @@ ${bodyHtml}
         // 标题行字段名过长时仅显示前 15 个字，其余用省略号（完整字段名放在 title 悬浮提示）
         function truncateLabel(s) { return s.length > 15 ? s.slice(0, 15) + '……' : s; }
 
-        // 默认标题行 = 第 1 行（用户可手动调整）
-        var defaultHeader = 1;
+        // 默认标题行 = 自动识别的表头行（+1 转成 1 基序号）；识别不到时取第 1 行
+        var defaultHeader = (typeof meta.headerIdx === 'number' && meta.headerIdx >= 0) ? meta.headerIdx + 1 : 1;
 
         var bar = document.createElement('div');
         bar.className = 'table-filter-bar';
@@ -1629,12 +1635,47 @@ function buildMergedHtml(files, mermaidSrc, editable) {
     try { return srcPath ? path.dirname(srcPath) : ''; } catch (e) { return ''; }
   }
 
-  const sectionsHtml = list.map((f, i) =>
-    '<section class="doc-section' + (i === 0 ? ' active' : '') + '" id="doc-' + i + '" data-idx="' + i + '">\n' +
-    '  <div class="doc-file-title"></div>\n' +
-    '  <div class="doc-body">' + renderBody(f.content, basedirOf(f.srcPath)) + '</div>\n' +
-    '</section>'
-  ).join('\n');
+  // 交互 HTML 用「运行时 Blob URL」还原：把完整 HTML 存为 base64（text/plain 脚本块），
+  // 打开后由下方 init 脚本解码成 Blob 再赋给 iframe，规避 data:URL 长度上限与转义问题。
+  const embedBlocks = [];
+  const sectionsHtml = list.map((f, i) => {
+    let body;
+    if (f.interactive && f.fullHtml) {
+      embedBlocks.push({ idx: i, b64: Buffer.from(f.fullHtml, 'utf8').toString('base64') });
+      body = '<div class="html-embed-host" data-embed-idx="' + i + '"></div>';
+    } else {
+      body = f.raw ? f.content : renderBody(f.content, basedirOf(f.srcPath));
+    }
+    return '<section class="doc-section' + (i === 0 ? ' active' : '') + '" id="doc-' + i + '" data-idx="' + i + '">\n' +
+      '  <div class="doc-file-title"></div>\n' +
+      '  <div class="doc-body">' + body + '</div>\n' +
+      '</section>';
+  }).join('\n');
+
+  const embedSrcs = embedBlocks.map((b) => '<script type="text/plain" id="embed-src-' + b.idx + '">' + b.b64 + '</script>').join('\n');
+  const embedInit = embedBlocks.length ? `\n<script>
+  // 还原交互 HTML：解码 base64 → Blob URL → iframe
+  (function() {
+    document.querySelectorAll('.html-embed-host').forEach(function(host) {
+      var idx = host.getAttribute('data-embed-idx');
+      var srcEl = document.getElementById('embed-src-' + idx);
+      if (!srcEl) return;
+      var b64 = (srcEl.textContent || '').trim();
+      if (!b64) return;
+      try {
+        var bin = atob(b64);
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        var blob = new Blob([bytes], { type: 'text/html;charset=utf-8' });
+        var iframe = document.createElement('iframe');
+        iframe.className = 'html-embed';
+        iframe.src = URL.createObjectURL(blob);
+        host.innerHTML = '';
+        host.appendChild(iframe);
+      } catch (e) {}
+    });
+  })();
+</script>` : '';
 
   const docsJson = JSON.stringify(list.map(f => ({ name: f.name || '' }))).replace(/</g, '\\u003c');
 
@@ -1829,6 +1870,7 @@ function buildMergedHtml(files, mermaidSrc, editable) {
     padding-bottom: 8px;
     margin-bottom: 16px;
   }
+  .html-embed { width: 100%; height: calc(100vh - 110px); border: none; display: block; }
 
   h1, h2, h3, h4, h5, h6 {
     margin-top: 24px;
@@ -2192,6 +2234,7 @@ function buildMergedHtml(files, mermaidSrc, editable) {
 ${sectionsHtml}
   </div>
 </main>
+${embedSrcs}${embedInit}
 <div id="lightbox" class="hidden">
   <button id="lightbox-close" title="关闭" aria-label="关闭">×</button>
   <div id="lightbox-stage"><div id="lightbox-img"></div></div>
@@ -2881,8 +2924,8 @@ ${sectionsHtml}
         // 标题行字段名过长时仅显示前 15 个字，其余用省略号（完整字段名放在 title 悬浮提示）
         function truncateLabel(s) { return s.length > 15 ? s.slice(0, 15) + '……' : s; }
 
-        // 默认标题行 = 第 1 行（用户可手动调整）
-        var defaultHeader = 1;
+        // 默认标题行 = 自动识别的表头行（+1 转成 1 基序号）；识别不到时取第 1 行
+        var defaultHeader = (typeof meta.headerIdx === 'number' && meta.headerIdx >= 0) ? meta.headerIdx + 1 : 1;
 
         var bar = document.createElement('div');
         bar.className = 'table-filter-bar';
@@ -3224,7 +3267,7 @@ ${sectionsHtml}
 </html>`;
 }
 
-module.exports = { buildHtml, buildMergedHtml, extractHeadings, buildDocx, extractMermaidBlocks, hasWideTable };
+module.exports = { buildHtml, buildMergedHtml, extractHeadings, buildDocx, extractMermaidBlocks, hasWideTable, renderBody };
 
 // 提取 Markdown 中所有 mermaid 代码块（供主进程渲染成图片）
 function extractMermaidBlocks(mdContent) {
