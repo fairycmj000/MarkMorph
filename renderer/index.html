@@ -8,7 +8,7 @@
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
-    background: url('bg.webp') center/cover no-repeat fixed;
+    background: url('bg.jpg') center/cover no-repeat fixed;
     height: 100vh;
     display: flex;
     align-items: center;
@@ -117,25 +117,25 @@
   .card-merge .card-title { font-size: 18px; margin-bottom: 20px; }
   .card-merge .drop-text { font-size: 13px; }
 
-  .card-pdf::before {
-    content: '🌙';
+  .card-html::before {
+    content: '⭐';
     position: absolute;
     top: -38px;
     left: -34px;
     font-size: 66px;
     opacity: 0.85;
-    animation: float-moon 4s ease-in-out infinite;
+    animation: float-star 3s ease-in-out infinite;
     pointer-events: none;
     z-index: 2;
   }
-  .card-docx-html::before {
-    content: '⭐';
+  .card-docx::before {
+    content: '🌙';
     position: absolute;
     bottom: -24px;
     right: -20px;
     font-size: 54px;
     opacity: 0.85;
-    animation: float-star 3s ease-in-out infinite;
+    animation: float-moon 4s ease-in-out infinite;
     pointer-events: none;
     z-index: 2;
   }
@@ -812,6 +812,10 @@
     box-shadow: 0 2px 8px rgba(160,100,30,0.3);
   }
   .updates-section[hidden] { display: none; }
+  .updates-section { padding: 12px 8px 2px; }
+  .updates-section ol { margin: 4px 0; padding-left: 22px; }
+  .updates-section ul { margin: 4px 0; padding-left: 18px; }
+  .updates-section li { margin: 5px 0; }
 
   /* ====== 预览页配置勾选项（按预览类型显示） ====== */
   .preview-config { display: flex; align-items: center; gap: 16px; }
@@ -934,15 +938,13 @@
               <li>支持显示 / 隐藏字段</li>
             </ul>
           </li>
+          <li><b>图片处理优化</b>：图片统一转 WebP 无损（体积更小、零失真），超过 1920px 等比缩小，并做轻锐化提升文字/图表清晰度</li>
         </ol>
       </div>
       <div class="updates-section" id="updates-fix" hidden>
         <ol>
           <li>修复经 WPS 编辑的 Word 文档标题识别错误、导航栏错乱</li>
           <li>修复表头字段名含英文单引号时筛选栏整个不显示</li>
-          <li>修复 Excel→PDF 预览 / 下载错误添加筛选项（PDF 本不可筛选）</li>
-          <li>修复 Excel 分屏下「添加文件」可混入 Word / MD 的问题</li>
-          <li>修复合并下载 PDF 中宽表列被压缩、目录 / 书签定位不准</li>
         </ol>
       </div>
 
@@ -3719,13 +3721,14 @@
   }
 
   function updateLayoutBtnState() {
+    const mode = layoutLocked ? lockedMode : detectLayout();
+    layoutBtn.textContent = (mode === 'portrait') ? '↕' : '↔';
     if (layoutLocked) {
       document.body.classList.add('layout-locked');
       layoutBtn.title = '布局已锁定（点击解锁）';
     } else {
       document.body.classList.remove('layout-locked');
-      const current = detectLayout();
-      layoutBtn.title = `当前：${current === 'portrait' ? '竖屏' : '横屏'}（点击切换屏幕视图）`;
+      layoutBtn.title = `当前：${mode === 'portrait' ? '竖屏' : '横屏'}（点击切换屏幕视图）`;
     }
   }
 

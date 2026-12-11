@@ -247,8 +247,8 @@ function resolveZipPath(target) {
 }
 
 // 图片最长边像素上限：超过则用 sharp 等比缩小，避免超大 base64 造成内存/体积膨胀（合并导出 OOM）。
-// 取 2400：相对全分辨率仍缩 ~10 倍体积（足以避免 OOM），但比 1920 少处理一批中等尺寸图，加载更快、清晰度也更好。
-const IMAGE_MAX_DIM = 2400;
+// 取 1920：图片统一转 WebP 无损后体积已明显减小，进一步降到 1920 兼顾体积与清晰度。
+const IMAGE_MAX_DIM = 1920;
 
 // 快速读取图片像素尺寸（仅解析文件头，不加载 sharp），用于判断是否需要降采样
 function readImageDimensions(buf) {
@@ -279,21 +279,24 @@ function readImageDimensions(buf) {
   }
 }
 
-// 用 sharp 降采样：最长边 > IMAGE_MAX_DIM 时缩小；不透明转 JPEG、透明保留 PNG；失败或已够小返回原 buffer
+// 用 sharp 处理图片：统一转 WebP 无损（体积更小、零失真）；最长边 > IMAGE_MAX_DIM 时先等比缩小防内存溢出；失败返回原 buffer
 async function downscaleImageBuffer(buf) {
-  // 先用文件头快速判断尺寸：小图（或读不出尺寸）直接跳过，避免对大图集做无谓的 sharp 调用
   const dims = readImageDimensions(buf);
-  if (!dims || !dims.width || !dims.height || Math.max(dims.width, dims.height) <= IMAGE_MAX_DIM) {
-    return { buffer: buf, mime: '' };
-  }
   try {
     const img = sharp(buf);
-    const meta = await img.metadata();
-    const resized = img.resize({ width: IMAGE_MAX_DIM, height: IMAGE_MAX_DIM, fit: 'inside', withoutEnlargement: true });
-    if (meta.hasAlpha) {
-      return { buffer: await resized.png().toBuffer(), mime: 'image/png' };
+    if (dims && dims.width && dims.height && Math.max(dims.width, dims.height) > IMAGE_MAX_DIM) {
+      img.resize({ width: IMAGE_MAX_DIM, height: IMAGE_MAX_DIM, fit: 'inside', withoutEnlargement: true });
     }
-    return { buffer: await resized.jpeg({ quality: 90 }).toBuffer(), mime: 'image/jpeg' };
+    // 仅对文字/图表类图片轻锐化（熵高=照片/渐变丰富，锐化会显噪点，跳过）
+    let isPhoto = false;
+    try {
+      const s = await sharp(buf).stats();
+      isPhoto = (s.entropy != null && s.entropy >= 6.5);
+    } catch (e) {}
+    if (!isPhoto) {
+      img.sharpen();
+    }
+    return { buffer: await img.webp({ lossless: true }).toBuffer(), mime: 'image/webp' };
   } catch (e) {
     return { buffer: buf, mime: '' };
   }
@@ -306,7 +309,8 @@ async function processImageBuffer(buf, filename) {
   let mime = scaled.mime;
   let outName = filename;
   if (mime) {
-    outName = path.posix.basename(filename, path.posix.extname(filename)) + (mime === 'image/jpeg' ? '.jpg' : '.png');
+    const ext = mime === 'image/jpeg' ? '.jpg' : (mime === 'image/webp' ? '.webp' : '.png');
+    outName = path.posix.basename(filename, path.posix.extname(filename)) + ext;
   } else {
     // 飞书导出常把 JPEG 存成 .png：按魔数修正扩展名与 MIME，避免内联/落盘格式错误
     const det = detectImageMime(outBuf);

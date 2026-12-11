@@ -491,10 +491,10 @@ function buildHtml(mdContent, basedir, mermaidSrc, raw) {
   a:hover { text-decoration: underline; }
   .mermaid { text-align: center; margin: 20px 0; }
   .mermaid svg { max-width: 100%; height: auto; }
-  img { max-width: 100%; height: auto; display: block; margin: 12px 0; }
+  img { max-width: 100%; max-height: 420px; height: auto; display: block; margin: 12px 0; }
   /* 图片行：一组连续图片并排，每行不超过 3 张，只缩不放（小图保持原大小） */
   .img-row { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; page-break-inside: avoid; }
-  .img-row img { flex: 0 1 auto; min-width: 0; max-width: calc(100% / var(--n, 3) - 8px); height: auto; margin: 0; }
+  .img-row img { flex: 0 1 auto; min-width: 0; max-width: calc(100% / var(--n, 3) - 8px); max-height: 420px; height: auto; margin: 0; }
 
   /* 正文图片可点击放大 */
   #main img { cursor: zoom-in; }
@@ -1370,6 +1370,12 @@ ${bodyHtml}
           });
         }
 
+        // 清空某字段的搜索文本并恢复选项显示（apply/rebuild 外的「筛选项重置」按钮也会用到）
+        function clearFieldSearch(m) {
+          m.searchInput.value = '';
+          m.checkboxes.forEach(function(cb) { cb.parentElement.style.display = ''; });
+        }
+
         function rebuild() {
           // 先全部显示，避免上一次筛选把某行隐藏后、该行落到标题行以上却仍是隐藏态
           for (var rr = 0; rr < table.rows.length; rr++) table.rows[rr].style.visibility = '';
@@ -1581,6 +1587,7 @@ ${bodyHtml}
             });
             m.clearBtn.addEventListener('click', function(e) {
               e.stopPropagation();
+              clearFieldSearch(m);
               m.checkboxes.forEach(function(cb) { cb.checked = false; });
               apply();
             });
@@ -1591,6 +1598,7 @@ ${bodyHtml}
 
         resetBtn.addEventListener('click', function() {
           state.multis.forEach(function(m) {
+            clearFieldSearch(m);
             m.checkboxes.forEach(function(cb) { cb.checked = false; });
           });
           apply();
@@ -2083,9 +2091,9 @@ function buildMergedHtml(files, mermaidSrc, editable) {
   a:hover { text-decoration: underline; }
   .mermaid { text-align: center; margin: 20px 0; }
   .mermaid svg { max-width: 100%; height: auto; }
-  img { max-width: 100%; height: auto; display: block; margin: 12px 0; }
+  img { max-width: 100%; max-height: 420px; height: auto; display: block; margin: 12px 0; }
   .img-row { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; page-break-inside: avoid; }
-  .img-row img { flex: 0 1 auto; min-width: 0; max-width: calc(100% / var(--n, 3) - 8px); height: auto; margin: 0; }
+  .img-row img { flex: 0 1 auto; min-width: 0; max-width: calc(100% / var(--n, 3) - 8px); max-height: 420px; height: auto; margin: 0; }
   #main img { cursor: zoom-in; }
 
   /* 右上角缩放工具条（下移到标签栏下方） */
@@ -3014,6 +3022,12 @@ ${embedSrcs}${embedInit}
           });
         }
 
+        // 清空某字段的搜索文本并恢复选项显示（apply/rebuild 外的「筛选项重置」按钮也会用到）
+        function clearFieldSearch(m) {
+          m.searchInput.value = '';
+          m.checkboxes.forEach(function(cb) { cb.parentElement.style.display = ''; });
+        }
+
         function rebuild() {
           // 先全部显示，避免上一次筛选把某行隐藏后、该行落到标题行以上却仍是隐藏态
           for (var rr = 0; rr < table.rows.length; rr++) table.rows[rr].style.visibility = '';
@@ -3225,6 +3239,7 @@ ${embedSrcs}${embedInit}
             });
             m.clearBtn.addEventListener('click', function(e) {
               e.stopPropagation();
+              clearFieldSearch(m);
               m.checkboxes.forEach(function(cb) { cb.checked = false; });
               apply();
             });
@@ -3235,6 +3250,7 @@ ${embedSrcs}${embedInit}
 
         resetBtn.addEventListener('click', function() {
           state.multis.forEach(function(m) {
+            clearFieldSearch(m);
             m.checkboxes.forEach(function(cb) { cb.checked = false; });
           });
           apply();
