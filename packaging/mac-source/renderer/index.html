@@ -17,6 +17,7 @@
     position: relative;
     overflow: hidden;
   }
+  body.portrait { background-image: url('bg-portrait.jpg'); }
   body::before {
     content: '';
     position: fixed;
@@ -3617,11 +3618,11 @@
   const bgPickerGrid = document.getElementById('bgPickerGrid');
   const bgPickerCustom = document.getElementById('bgPickerCustom');
 
-  // 内置背景列表（相对于 renderer 目录）；只保留一张以减小安装包体积
+  // 内置背景列表（相对于 renderer 目录）；默认背景按横竖屏自动切换，这里提供手动选择
   const BUILTIN_BGS = [
-    'builtin-bg/星空.webp',
+    { path: 'bg.jpg', label: '内置背景（横屏）' },
+    { path: 'bg-portrait.jpg', label: '内置竖屏（竖屏）' },
   ];
-  const DEFAULT_BG = 'bg.webp';
 
   let currentBgPath = null;  // null = 使用默认
 
@@ -3631,8 +3632,8 @@
       document.body.classList.add('custom-bg');
       currentBgPath = filePath;
     } else {
-      // 重置为默认背景
-      document.body.style.backgroundImage = 'url("' + DEFAULT_BG + '")';
+      // 重置为默认背景（清空内联样式，交给 CSS 按横竖屏自动切换 bg.jpg / bg-portrait.jpg）
+      document.body.style.backgroundImage = '';
       document.body.classList.remove('custom-bg');
       currentBgPath = null;
     }
@@ -3653,13 +3654,13 @@
   }
 
   // 生成内置背景缩略图
-  BUILTIN_BGS.forEach((bgPath, index) => {
+  BUILTIN_BGS.forEach((bg) => {
     const thumb = document.createElement('div');
     thumb.className = 'bg-picker-thumb';
-    thumb.style.backgroundImage = 'url("' + bgPath + '")';
-    thumb.title = bgPath.replace('builtin-bg/', '').replace(/@watermark=0/, '');
+    thumb.style.backgroundImage = 'url("' + bg.path + '")';
+    thumb.title = bg.label;
     thumb.addEventListener('click', () => {
-      applyBuiltinBg(bgPath);
+      applyBuiltinBg(bg.path);
       bgPicker.classList.remove('open');
     });
     bgPickerGrid.appendChild(thumb);
