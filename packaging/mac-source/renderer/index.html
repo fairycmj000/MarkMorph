@@ -966,7 +966,7 @@
         <li><b>MD → PDF / HTML / Word</b>：把 Markdown 转为 PDF / 网页 / Word（可编辑源码）</li>
         <li><b>Word → MD / HTML / PDF</b>：把 <code>.docx</code> 高保真转为 Markdown / HTML / PDF</li>
         <li><b>Excel → HTML / PDF</b>：把 <code>.xlsx / .xls / .csv</code> 高保真转为 HTML / PDF（多 Sheet 可选，日期/时间自动格式化为 YYYY-MM-DD / YYYY-MM-DD HH:MM:SS）</li>
-        <li><b>多文件</b>：多个 <code>.md / .docx / .html / .xlsx / .csv</code> 分屏并列预览，合并下载为 HTML / PDF / Word</li>
+        <li><b>多文件</b>：多个 <code>.md / .docx / .html / .xlsx / .csv / .sql / .txt</code> 分屏并列预览，合并下载为 HTML / PDF / Word</li>
       </ul>
       <p>入口角标：<b>可编辑</b>（绿）= 支持编辑源码或转换结果；<b>仅预览、下载</b>（灰）= 只读。</p>
       <p>每个入口都支持两种选文件方式：把文件<b>拖入</b>对应区域，或<b>点击</b>该区域后在弹窗中选择文件。</p>
@@ -983,11 +983,11 @@
       <h2>三、多文件（分屏预览 + 合并下载）</h2>
       <p>把多个 Markdown / Word / HTML / Excel 一次性打开，<b>分屏并列预览</b>，并可<b>合并下载</b>为一个文档：</p>
       <ul>
-        <li>把多个 <code>.md</code> / <code>.docx</code> / <code>.html</code> / <code>.xlsx</code> / <code>.csv</code> 文件拖入「多文件」入口（最多 8 个），自动进入<b>全屏分屏预览</b></li>
-        <li><code>.md</code> 分屏可<b>编辑并保存 / 取消</b>回源文件；<code>.docx</code> / <code>.html</code> / Excel 分屏只读预览（高保真还原）；<b>拖动分屏标题</b>调整顺序，点分屏右上角 ✕ 关闭</li>
+        <li>把多个 <code>.md</code> / <code>.docx</code> / <code>.html</code> / <code>.xlsx</code> / <code>.csv</code> / <code>.sql</code> / <code>.txt</code> 文件拖入「多文件」入口（最多 8 个），自动进入<b>全屏分屏预览</b></li>
+        <li><code>.md</code> 分屏可<b>编辑并保存 / 取消</b>回源文件；<code>.docx</code> / <code>.html</code> / Excel / <code>.sql</code> / <code>.txt</code> 分屏只读预览（高保真还原 / 代码高亮）；<b>拖动分屏标题</b>调整顺序，点分屏右上角 ✕ 关闭</li>
         <li>点顶部布局切换按钮（▬/▦），在<b>一行 8 格</b>与<b>上下两行各 4 格</b>间切换，均等宽 / 等高铺满</li>
         <li>点右上角「合并下载」：<b>勾选</b>要合并的文件、<b>拖动排序</b>、<b>双击文件名重命名</b>，再选择格式（HTML / PDF；含 <code>.docx</code> 时 Word 不可用）</li>
-        <li>预览中可点「+ 添加文件」继续追加 .md / .docx 文件（不超过 8 个）</li>
+        <li>预览中可点「+ 添加文件」继续追加 .md / .docx / .html / .xlsx / .csv / .sql / .txt 文件（不超过 8 个）</li>
       </ul>
       <p>合并为 <b>HTML</b> 时生成顶部标签页 + 汇总目录 + 阅读进度条；合并为 <b>PDF</b> 时按指定顺序<b>从上到下</b>拼接内容（<code>.md</code> 与 <code>.docx</code> 都先转 HTML 再合并，高亮块等样式完整保留）。</p>
 
@@ -1118,10 +1118,10 @@
   <div class="card card-merge">
     <div class="card-title">多文件 <span class="badge">分屏预览（只读）、合并下载</span></div>
     <div class="drop-zone" id="dropZoneMerge">
-      <input type="file" id="fileInputMerge" accept=".md,.docx,.html,.xlsx,.csv" multiple>
+      <input type="file" id="fileInputMerge" accept=".md,.docx,.html,.xlsx,.csv,.sql,.txt" multiple>
       <div class="drop-icon">🗂️</div>
       <div class="drop-text">
-        拖入或点击选择多个 .md / .docx / .html / .xlsx / .csv 文件
+        拖入或点击选择多个 .md / .docx / .html / .xlsx / .csv / .sql / .txt 文件
         <span>分屏预览并合并导出</span>
       </div>
     </div>
@@ -1234,7 +1234,7 @@
   </div>
 </div>
 
-<input type="file" id="addFileInput" accept=".md,.docx,.html,.xlsx,.csv" multiple hidden>
+<input type="file" id="addFileInput" accept=".md,.docx,.html,.xlsx,.csv,.sql,.txt" multiple hidden>
 <input type="file" id="imageInput" accept="image/*" multiple hidden>
 
 <div class="merge-overlay" id="mergeOverlay">
@@ -2896,8 +2896,16 @@
     renderMultiPreview(task.files);
   });
 
+  // 纯文本（.sql / .txt）→ markdown 围栏代码块（预览 / 合并 / 单独下载都走 markdown 管线，只读展示）
+  function plainTextToMarkdown(text, lang) {
+    const body = String(text || '').replace(/\r\n/g, '\n');
+    let fence = '```';
+    while (body.includes(fence)) fence += '`';
+    return fence + (lang || '') + '\n' + body + '\n' + fence;
+  }
+
   // File 对象数组 → { name, content, srcPath, type }
-  // .md 读取为文本（markdown）；.docx 走 Word→HTML 高保真转换；.html/.xlsx/.csv 提取为原始 HTML（raw）
+  // .md 读取为文本（markdown）；.docx 走 Word→HTML 高保真转换；.html/.xlsx/.csv 提取为原始 HTML（raw）；.sql/.txt 包装为代码块
   async function filesToItems(fileList) {
     const items = [];
     for (const f of fileList) {
@@ -2948,6 +2956,12 @@
         if (r && !r.error && r.tableHtml) {
           items.push({ name: f.name, content: r.tableHtml, srcPath, type: 'excel', raw: true });
         }
+      } else if (lower.endsWith('.sql')) {
+        const content = await readFile(f);
+        items.push({ name: f.name, content: plainTextToMarkdown(content, 'sql'), srcPath, type: 'sql' });
+      } else if (lower.endsWith('.txt')) {
+        const content = await readFile(f);
+        items.push({ name: f.name, content: plainTextToMarkdown(content, 'text'), srcPath, type: 'txt' });
       }
     }
     return items;
@@ -3130,7 +3144,7 @@
     edit.className = 'pane-btn';
     edit.textContent = '编辑';
     edit.addEventListener('click', () => togglePaneEdit(pane));
-    if (f.type === 'docx' || f.raw) edit.hidden = true;   // Word / HTML / Excel 分屏只读
+    if (f.type === 'docx' || f.type === 'sql' || f.type === 'txt' || f.raw) edit.hidden = true;   // Word / HTML / Excel / SQL / TXT 分屏只读
 
     const img = document.createElement('button');
     img.className = 'pane-btn pane-img-btn';
@@ -3408,7 +3422,7 @@
   addFileBtn.addEventListener('click', () => {
     // Excel 分屏预览时仅允许添加 Excel 格式；普通多文件入口允许全部格式
     const task = previewPanel._pendingTask;
-    addFileInput.accept = (task && task.fromExcelSplit) ? '.xlsx,.csv,.xls' : '.md,.docx,.html,.xlsx,.csv';
+    addFileInput.accept = (task && task.fromExcelSplit) ? '.xlsx,.csv,.xls' : '.md,.docx,.html,.xlsx,.csv,.sql,.txt';
     addFileInput.click();
   });
   addFileInput.addEventListener('change', async () => {
@@ -3598,10 +3612,14 @@
   document.addEventListener('mouseup', () => {
     if (mergeDrag) {
       const row = mergeDrag.row;
+      const moved = mergeDrag.moved;
       mergeDrag = null;
       row.classList.remove('dragging');
-      mergeFiles = Array.from(mergeListEl.querySelectorAll('.merge-row')).map(r => r._item);
-      renderMergeList();
+      // 仅在实际拖动过（发生重排）时才重绘列表；否则普通点击也会重绘，导致双击重命名失效
+      if (moved) {
+        mergeFiles = Array.from(mergeListEl.querySelectorAll('.merge-row')).map(r => r._item);
+        renderMergeList();
+      }
     }
     if (paneDrag) {
       const pane = paneDrag.pane;
