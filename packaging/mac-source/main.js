@@ -178,6 +178,24 @@ ipcMain.handle('get-app-info', async () => {
   return { version: app.getVersion(), buildDate };
 });
 
+// 工具库：把内置的独立 HTML 工具复制到用户选择的位置（下载使用）
+ipcMain.handle('save-tool', async (_, toolFile) => {
+  try {
+    if (typeof toolFile !== 'string' || /[\\/]|\.\./.test(toolFile)) return { success: false, error: '非法工具名' };
+    const toolPath = path.join(__dirname, 'renderer', 'tools', toolFile);
+    const buf = fs.readFileSync(toolPath);
+    const { filePath, canceled } = await dialog.showSaveDialog({
+      defaultPath: toolFile,
+      filters: [{ name: 'HTML 工具', extensions: ['html'] }]
+    });
+    if (canceled || !filePath) return { success: false };
+    fs.writeFileSync(filePath, buf);
+    return { success: true, filePath };
+  } catch (e) {
+    return { success: false, error: e && e.message ? e.message : String(e) };
+  }
+});
+
 // 预览 iframe 内的外部链接（http/https/mailto）→ 交给系统默认浏览器打开，避免 iframe 被导航走、无法返回
 ipcMain.handle('open-external', async (_, url) => {
   if (typeof url !== 'string') return { ok: false };

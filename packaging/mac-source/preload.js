@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('api', {
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   openFileLocation: (filePath) => ipcRenderer.invoke('open-file-location', filePath),
   resetBackground: () => ipcRenderer.invoke('reset-background'),
+  saveTool: (toolFile) => ipcRenderer.invoke('save-tool', toolFile),
   readMdFile: (filePath) => ipcRenderer.invoke('read-md-file', filePath),
   writeMdFile: (filePath, content) => ipcRenderer.invoke('write-md-file', { filePath, content }),
   onOpenFile: (cb) => ipcRenderer.on('open-file', (_event, filePaths) => cb(filePaths)),

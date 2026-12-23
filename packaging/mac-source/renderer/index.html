@@ -786,6 +786,27 @@
   }
   .btn-help:hover { transform: scale(1.06); box-shadow: 0 3px 14px rgba(60,30,10,0.3); background: #fffaf0; }
   .btn-updates { bottom: 200px; }
+  /* ====== 工具库入口 ====== */
+  .btn-toolbox {
+    position: fixed;
+    bottom: 296px;
+    right: 16px;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: none;
+    background: linear-gradient(135deg, #f7e3a8, #e2b64a);
+    box-shadow: 0 2px 12px rgba(60,30,10,0.3), 0 0 18px rgba(226,182,74,0.45);
+    cursor: pointer;
+    font-size: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 350;
+    transition: all 0.2s;
+    backdrop-filter: blur(4px);
+  }
+  .btn-toolbox:hover { transform: scale(1.12); box-shadow: 0 3px 18px rgba(60,30,10,0.4), 0 0 28px rgba(226,182,74,0.6); }
   /* ====== 最新更新 tab ====== */
   .updates-tabs {
     display: flex;
@@ -897,6 +918,78 @@
     padding: 8px 12px; border-radius: 0 6px 6px 0;
     margin: 12px 0 4px; font-size: 12.5px; color: #6b4a2a;
   }
+  /* ====== 工具库弹窗（木质暗纹货架样式，5×3 格局） ====== */
+  .toolbox-modal {
+    width: min(1000px, 94vw);
+    max-height: min(84vh, 720px);
+    background:
+      repeating-linear-gradient(90deg, rgba(0,0,0,0.05) 0 2px, transparent 2px 6px),
+      repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 4px),
+      linear-gradient(180deg, #7a5230 0%, #5f3d20 45%, #472c18 100%);
+    border-radius: 16px;
+    border: 3px solid #33200e;
+    box-shadow: inset 0 0 44px rgba(0,0,0,0.45), 0 16px 50px rgba(0,0,0,0.6), 0 0 80px rgba(170,115,50,0.25);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: helpIn 0.22s ease;
+  }
+  .toolbox-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 24px;
+    background: linear-gradient(180deg, #3a2812, #2a1c0b);
+    color: #f0d9a0;
+    border-bottom: 2px solid #1d1206;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+  }
+  .toolbox-title { font-size: 17px; font-weight: 700; letter-spacing: 3px; text-shadow: 0 1px 2px rgba(0,0,0,0.6); }
+  .toolbox-body { padding: 20px 24px 28px; overflow-y: auto; }
+  .toolbox-hint { font-size: 12.5px; color: #d9b878; margin-bottom: 16px; text-shadow: 0 1px 2px rgba(0,0,0,0.4); }
+  .toolbox-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 14px 16px;
+  }
+  .tool-slot {
+    position: relative;
+    min-height: 136px;
+    border-radius: 10px;
+    background: linear-gradient(180deg, #6a4628, #52321b);
+    border: 1px solid #38240f;
+    box-shadow: inset 0 2px 8px rgba(0,0,0,0.5), inset 0 -2px 3px rgba(255,255,255,0.07);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 12px;
+  }
+  .tool-slot.empty {
+    background: linear-gradient(180deg, #573821, #452b16);
+    box-shadow: inset 0 2px 10px rgba(0,0,0,0.55);
+    color: rgba(238,214,160,0.4);
+    font-size: 12.5px;
+    letter-spacing: 2px;
+  }
+  .tool-icon { font-size: 32px; line-height: 1; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.4)); }
+  .tool-name { font-size: 13.5px; font-weight: 700; color: #f4e3c0; text-align: center; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+  .tool-desc { font-size: 11px; color: #d0b183; line-height: 1.4; text-align: center; }
+  .tool-download {
+    margin-top: 3px;
+    padding: 6px 14px;
+    border: 1px solid #f0c060;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #c78a28, #e7b84c);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-shadow: 0 1px 1px rgba(0,0,0,0.35);
+  }
+  .tool-download:hover { filter: brightness(1.08); transform: translateY(-1px); }
 </style>
 </head>
 <body>
@@ -905,6 +998,7 @@
 <button class="btn-bg" id="bgBtn" title="更换背景图片">🎨</button>
 <button class="btn-help btn-updates" id="updatesBtn" title="查看最新更新">最新更新</button>
 <button class="btn-help" id="helpBtn" title="查看使用说明">使用说明</button>
+<button class="btn-toolbox" id="toolboxBtn" title="工具库">🧰</button>
 <div class="bg-picker" id="bgPicker">
   <div class="bg-picker-title">选择内置背景</div>
   <div class="bg-picker-grid" id="bgPickerGrid"></div>
@@ -954,6 +1048,26 @@
         </ol>
       </div>
 
+    </div>
+  </div>
+</div>
+
+<div class="help-overlay" id="toolboxOverlay">
+  <div class="toolbox-modal">
+    <div class="toolbox-header">
+      <div class="toolbox-title">🧰 工具库</div>
+      <button class="help-close" id="toolboxClose" title="关闭">×</button>
+    </div>
+    <div class="toolbox-body">
+      <div class="toolbox-hint">点击「下载使用」，把工具保存到本地，用浏览器打开即可使用</div>
+      <div class="toolbox-grid" id="toolboxGrid">
+        <div class="tool-slot filled" data-tool="数据对比工具.html">
+          <div class="tool-icon">📊</div>
+          <div class="tool-name">数据对比工具</div>
+          <div class="tool-desc">对比两份数据（Excel / 表格）的字段与值差异，高亮新增、删除、变更</div>
+          <button class="tool-download">下载使用</button>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -3914,6 +4028,43 @@
   if (updatesClose) updatesClose.addEventListener('click', closeUpdates);
   if (updatesOverlay) updatesOverlay.addEventListener('click', (e) => { if (e.target === updatesOverlay) closeUpdates(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && updatesOverlay.classList.contains('open')) closeUpdates(); });
+
+  // ====== 工具库弹窗（木质暗纹货架样式，5×3 格局） ======
+  const toolboxOverlay = document.getElementById('toolboxOverlay');
+  const toolboxBtn = document.getElementById('toolboxBtn');
+  const toolboxClose = document.getElementById('toolboxClose');
+  const openToolbox = () => toolboxOverlay.classList.add('open');
+  const closeToolbox = () => toolboxOverlay.classList.remove('open');
+  if (toolboxBtn) toolboxBtn.addEventListener('click', openToolbox);
+  if (toolboxClose) toolboxClose.addEventListener('click', closeToolbox);
+  if (toolboxOverlay) toolboxOverlay.addEventListener('click', (e) => { if (e.target === toolboxOverlay) closeToolbox(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && toolboxOverlay.classList.contains('open')) closeToolbox(); });
+  // 补齐 5×3 格局的空位（货架空槽）
+  const toolboxGrid = document.getElementById('toolboxGrid');
+  if (toolboxGrid) {
+    const filledCount = toolboxGrid.querySelectorAll('.tool-slot').length;
+    for (let i = filledCount; i < 15; i++) {
+      const slot = document.createElement('div');
+      slot.className = 'tool-slot empty';
+      slot.textContent = '敬请期待';
+      toolboxGrid.appendChild(slot);
+    }
+  }
+  document.querySelectorAll('.tool-slot.filled .tool-download').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const card = btn.closest('.tool-slot');
+      const toolFile = card ? card.getAttribute('data-tool') : '';
+      if (!toolFile || !window.api.saveTool) return;
+      const r = await window.api.saveTool(toolFile);
+      if (r && r.success) {
+        setStatus(statusMerge, 'success', '已下载工具：' + r.filePath.split('\\').pop());
+      } else if (r && r.error) {
+        setStatus(statusMerge, 'error', r.error);
+      } else {
+        setStatus(statusMerge, 'error', '已取消');
+      }
+    });
+  });
 
   // ====== 最新更新 tab 切换 ======
   document.querySelectorAll('.updates-tab').forEach((tab) => {
