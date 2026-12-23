@@ -1609,7 +1609,7 @@ function trimSheetHtml(rows, merges) {
   return { rows: newRows, merges: newMerges };
 }
 
-function renderXlsxHtmlTable(rows, merges, allowFilter) {
+function renderXlsxHtmlTable(rows, merges, allowFilter, fillWidth) {
   const H = rows.length;
   const W = rows[0].length;
   const covered = {};
@@ -1677,8 +1677,18 @@ function renderXlsxHtmlTable(rows, merges, allowFilter) {
     tableAttrs.push(`data-filter-meta="${escapeHtml(JSON.stringify({ cols: filterCols, labels: filterLabels, headerIdx: headerIdx }))}"`);
   }
 
-  const colgroup = '<colgroup>' + colWidths.map((w) => `<col style="width:${w}px">`).join('') + '</colgroup>';
-  const lines = [`<table class="xlsx-table" style="table-layout:fixed;width:auto"${tableAttrs.length ? ' ' + tableAttrs.join(' ') : ''}>`, colgroup];
+  // 嵌入 Word 的 Excel（fillWidth）按内容占比换算成百分比并铺满 100%，与 Word 原生表格列宽一致；
+  // 独立 Excel / CSV 保持固定像素宽度（贴合内容，不强行撑满整页）
+  const totalWidth = colWidths.reduce((a, b) => a + b, 0);
+  let colgroup, tableStyle;
+  if (fillWidth) {
+    colgroup = '<colgroup>' + colWidths.map((w) => `<col style="width:${totalWidth > 0 ? (w / totalWidth * 100).toFixed(2) : 0}%">`).join('') + '</colgroup>';
+    tableStyle = 'table-layout:fixed;width:100%';
+  } else {
+    colgroup = '<colgroup>' + colWidths.map((w) => `<col style="width:${w}px">`).join('') + '</colgroup>';
+    tableStyle = 'table-layout:fixed;width:auto';
+  }
+  const lines = [`<table class="xlsx-table" style="${tableStyle}"${tableAttrs.length ? ' ' + tableAttrs.join(' ') : ''}>`, colgroup];
   for (let r = 0; r < H; r++) {
     const rowAttrs = [];
     if (filterable) {
@@ -1720,7 +1730,7 @@ async function renderXlsxHtml(buf, label, allowFilter) {
   if (!parsed || !parsed.rows.length) return '';
   const { rows, merges } = trimSheetHtml(parsed.rows, parsed.merges);
   if (!rows.length) return '';
-  const table = renderXlsxHtmlTable(rows, merges, allowFilter);
+  const table = renderXlsxHtmlTable(rows, merges, allowFilter, true);
   return table;
 }
 
