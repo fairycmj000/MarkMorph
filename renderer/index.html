@@ -941,6 +941,7 @@
             </ul>
           </li>
           <li><b>图片处理优化</b>：图片统一转 WebP 无损（体积更小、零失真），超过 1920px 等比缩小，并做轻锐化提升文字/图表清晰度</li>
+          <li><b>嵌入 Excel 高保真还原</b>：列宽按内容自适应并铺满整页；还原单元格背景色、字体颜色、加粗/斜体/下划线、字号、水平/垂直对齐、浅灰网格线</li>
         </ol>
       </div>
       <div class="updates-section" id="updates-fix" hidden>
@@ -948,6 +949,8 @@
           <li>修复经 WPS 编辑的 Word 文档标题识别错误、导航栏错乱</li>
           <li>修复表头字段名含英文单引号时筛选栏整个不显示</li>
           <li>修复合并下载弹窗内双击文件名无法重命名</li>
+          <li>修复经 WPS 编辑保存的嵌入 Excel（.bin 格式）无法读取内容、被当成图片渲染的问题（现还原为真实表格，含单元格内分段着色/加粗）</li>
+          <li>修复 Word / Excel 文档被 WPS 编辑保存后，实时同步预览变成乱码的问题</li>
         </ol>
       </div>
 
@@ -2555,6 +2558,36 @@
     }
   }
 
+  // 依据单文件任务类型重新读取/转换源文件，返回预览 HTML（并更新 task.content）；失败返回 null。
+  // 关键：.docx/.xlsx 是二进制/压缩格式，必须走各自的转换通道，不能当文本 readMdFile 读（否则乱码）。
+  async function reconvertSingle(task) {
+    try {
+      if (task.type === 'docx') {
+        const r = await window.api.convertDocxToMd(task.srcPath);
+        if (r && !r.error && r.html) { task.content = (r.inlineMarkdown != null ? r.inlineMarkdown : r.html); return r.html; }
+      } else if (task.type === 'docxHtml') {
+        const r = await window.api.convertDocxToHtml(task.srcPath);
+        if (r && !r.error && r.html) { task.content = r.html; return r.html; }
+      } else if (task.type === 'docxPdf') {
+        const r = await window.api.convertDocxToHtml(task.srcPath, { filterable: false });
+        if (r && !r.error && r.html) { task.content = r.html; return r.html; }
+      } else if (task.type === 'excelHtml') {
+        const r = await window.api.convertExcelToHtml(task.srcPath, task.sheetIndexes);
+        if (r && !r.error && r.html) { task.content = r.html; return r.html; }
+      } else if (task.type === 'excelPdf') {
+        const r = await window.api.convertExcelToHtml(task.srcPath, task.sheetIndexes, false);
+        if (r && !r.error && r.html) { task.content = r.html; return r.html; }
+      } else {
+        const res = await window.api.readMdFile(task.srcPath);
+        if (res && !res.error && res.content != null) {
+          task.content = res.content;
+          return await window.api.previewMd(res.content, res.srcPath);
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
   // 外部保存 → 重新读取并重渲染预览；若对应文件正在本窗口编辑，则提示冲突并回退只读
   async function refreshPreview(changedPath) {
     const task = previewPanel._pendingTask;
@@ -2567,12 +2600,26 @@
       if (pane.classList.contains('editing')) {
         await handleEditConflictForPane(pane, changedPath);
       } else {
+        const f = pane._file;
         try {
-          const res = await window.api.readMdFile(changedPath);
-          if (!res || res.error || res.content == null) return;
-          pane._file.content = res.content;
-          const html = await window.api.previewMd(res.content, res.srcPath);
-          loadFrame(pane.querySelector('.pane-iframe'), html);
+          // 按分屏文件类型重新读取/转换，避免 .docx/.xlsx 等二进制被当文本读取成乱码
+          if (f.type === 'docx' && f.srcPath) {
+            const r = await window.api.convertDocxToHtml(f.srcPath);
+            if (r && !r.error && r.inlineMarkdown != null) f.content = r.inlineMarkdown;
+          } else if (f.type === 'excel' && f.raw && f.srcPath) {
+            const r = await window.api.convertExcelToHtml(f.srcPath, f.sheetIndexes);
+            if (r && !r.error && r.tableHtml) f.content = r.tableHtml;
+          } else if (f.type === 'html' && f.raw && f.srcPath) {
+            const r = await window.api.readHtmlFile(f.srcPath);
+            if (r && !r.error) { f.content = r.content; f.interactive = !!r.interactive; f.fullHtml = r.fullHtml || ''; }
+          } else {
+            const res = await window.api.readMdFile(changedPath);
+            if (!res || res.error || res.content == null) return;
+            f.content = (f.type === 'sql') ? plainTextToMarkdown(res.content, 'sql')
+                      : (f.type === 'txt') ? plainTextToMarkdown(res.content, 'text')
+                      : res.content;
+          }
+          renderMultiPreview(task.files);
           setStatus(task.statusEl, 'success', '已自动同步外部修改');
         } catch (e) {}
       }
@@ -2580,14 +2627,11 @@
       if (changedPath && singleEditing && task.srcPath === changedPath) {
         await handleSingleEditConflict(changedPath);
       } else {
-        try {
-          const res = await window.api.readMdFile(task.srcPath);
-          if (!res || res.error || res.content == null) return;
-          const html = await window.api.previewMd(res.content, res.srcPath);
+        const html = await reconvertSingle(task);
+        if (html) {
           loadFrame(previewFrame, html);
-          task.content = res.content;
           setStatus(task.statusEl, 'success', '已自动同步外部修改');
-        } catch (e) {}
+        }
       }
     }
   }
@@ -2602,12 +2646,8 @@
     cancelEditBtn.hidden = true;
     previewEditor.hidden = true;
     previewFrame.hidden = false;
-    const res = await window.api.readMdFile(changedPath);
-    if (res && !res.error && res.content != null) {
-      task.content = res.content;
-      const html = await window.api.previewMd(res.content, res.srcPath);
-      loadFrame(previewFrame, html);
-    }
+    const html = await reconvertSingle(task);
+    if (html) loadFrame(previewFrame, html);
     setStatus(task.statusEl, 'success', '检测到外部修改，已回退到只读');
   }
 
