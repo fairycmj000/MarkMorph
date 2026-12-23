@@ -428,10 +428,18 @@ function tblBorderColor(tblNode) {
 }
 
 // 生成 <td> 的 style：始终给背景色（未着色用白色），以盖掉预览 CSS 的斑马纹，忠实还原原表
-function tdStyle(fill, font) {
+function tdStyle(fill, font, fmt) {
   const parts = [];
   parts.push(`background-color:${fill || '#ffffff'}`);
   if (font) parts.push(`color:${font}`);
+  if (fmt && fmt.bold) parts.push('font-weight:bold');
+  if (fmt && fmt.italic) parts.push('font-style:italic');
+  if (fmt && fmt.underline) parts.push('text-decoration:underline');
+  if (fmt && fmt.fontSize) parts.push(`font-size:${fmt.fontSize}pt`);
+  const alignMap = { left: 'left', center: 'center', right: 'right', justify: 'justify' };
+  if (fmt && fmt.alignH && alignMap[fmt.alignH]) parts.push(`text-align:${alignMap[fmt.alignH]}`);
+  const vAlignMap = { top: 'top', center: 'middle', bottom: 'bottom' };
+  if (fmt && fmt.alignV && vAlignMap[fmt.alignV]) parts.push(`vertical-align:${vAlignMap[fmt.alignV]}`);
   parts.push('overflow-wrap:break-word;word-break:break-all');
   return parts.join(';');
 }
@@ -623,21 +631,34 @@ async function renderHtmlObject(oNode, ctx) {
   const progId = attr(ole, '@_ProgID') || '';
   const rel = ctx.rels[rId];
   if (!rel || !rel.target) return '';
-  // 嵌入 Excel：渲染成带颜色/合并的 HTML 表格
-  if (/excel/i.test(progId) && /\.xlsx$/i.test(rel.target)) {
-    const label = path.posix.basename(rel.target, '.xlsx').replace(/^Microsoft_Excel_/, '');
+  // 嵌入 Excel：渲染成带颜色/合并的 HTML 表格（支持 .xlsx 与 WPS 编辑保存后的 .bin OLE 复合文件）
+  if (/excel|wps|ket|spreadsheet/i.test(progId) || /\.(xlsx|xls|bin)$/i.test(rel.target)) {
     const zipPath = resolveZipPath(rel.target);
     const f = ctx.zip.file(zipPath);
     if (f) {
       const buf = await f.async('nodebuffer');
-      const table = await renderXlsxHtml(buf, label, ctx.filterable);
-      if (table) {
-        ctx.stats.embeddedSheets++;
-        return table;
+      let xlsxBuf = buf;
+      // OLE 复合文件（CFB，magic D0 CF 11 E0）→ 从 package 流解出真正的 xlsx
+      if (buf && buf.length >= 8 && buf[0] === 0xD0 && buf[1] === 0xCF && buf[2] === 0x11 && buf[3] === 0xE0) {
+        try {
+          const CFB = cfbLib();
+          const cfb = CFB.read(buf, { type: 'buffer' });
+          const pkg = (cfb.FileIndex || []).find((e) => /package/i.test(e.name || ''));
+          if (pkg && pkg.content && pkg.content.length > 4) xlsxBuf = pkg.content;
+          else xlsxBuf = null;
+        } catch (e) { xlsxBuf = null; }
+      }
+      if (xlsxBuf) {
+        const label = path.posix.basename(rel.target).replace(/\.[^.]+$/, '');
+        const table = await renderXlsxHtml(xlsxBuf, label, ctx.filterable);
+        if (table) {
+          ctx.stats.embeddedSheets++;
+          return table;
+        }
       }
     }
   }
-  // 非 Excel 的 OLE：回退为预览图
+  // 非 Excel 或解析失败的 OLE：回退为预览图
   const img = findDescendant(oNode, 'imagedata');
   if (img) {
     const irId = attr(img, '@_id');
@@ -924,16 +945,43 @@ function parseMergeRef(ref) {
   return { r1: a.r, c1: a.col, r2: b.r, c2: b.col };
 }
 
-function parseSharedStrings(xml) {
+// 富文本单元格 → HTML：同一单元格内可分段着色/加粗（WPS 编辑保存后常见）
+function richTextToHtml(siOrIs, theme) {
+  const parts = [];
+  for (const c of childrenOf(siOrIs)) {
+    const t = nodeTag(c);
+    if (t === 't') {
+      parts.push(escapeHtml(textOf(c)).replace(/\n/g, '<br>'));
+    } else if (t === 'r') {
+      const rPr = findChild(c, 'rPr');
+      const bold = hasOn(rPr, 'b');
+      const italic = hasOn(rPr, 'i');
+      const underline = hasOn(rPr, 'u');
+      const color = resolveColorEl(findChild(rPr, 'color'), theme);
+      const tt = findChild(c, 't');
+      let s = tt ? escapeHtml(textOf(tt)).replace(/\n/g, '<br>') : '';
+      if (bold) s = '<strong>' + s + '</strong>';
+      if (italic) s = '<em>' + s + '</em>';
+      if (underline) s = '<u>' + s + '</u>';
+      if (color) s = '<span style="color:' + color + '">' + s + '</span>';
+      parts.push(s);
+    }
+  }
+  return parts.join('');
+}
+
+// 解析 sharedStrings：返回 [{ text, html }]；富文本（分段着色/加粗）额外产出 html
+function parseSharedStrings(xml, theme) {
   const out = [];
   if (!xml) return out;
   const tree = new XMLParser(XML_OPTS).parse(xml);
   const root = tree.find((n) => nodeTag(n) === 'sst');
   if (!root) return out;
   for (const si of childrenOf(root).filter((c) => nodeTag(c) === 'si')) {
-    let s = '';
-    for (const t of findAllDescendants(si, 't')) s += textOf(t);
-    out.push(s);
+    let text = '';
+    for (const t of findAllDescendants(si, 't')) text += textOf(t);
+    const hasRich = childrenOf(si).some((c) => nodeTag(c) === 'r' && findChild(c, 'rPr'));
+    out.push({ text, html: hasRich ? richTextToHtml(si, theme) : '' });
   }
   return out;
 }
@@ -965,7 +1013,7 @@ function parseSheet(xml, shared) {
         if (t === 's') {
           const v = findChild(c, 'v');
           const idx = v ? parseInt(textOf(v), 10) : -1;
-          val = idx >= 0 && shared[idx] != null ? shared[idx] : '';
+          val = idx >= 0 && shared[idx] != null ? (shared[idx].text != null ? shared[idx].text : shared[idx]) : '';
         } else if (t === 'inlineStr') {
           const is = findChild(c, 'is');
           if (is) {
@@ -1458,7 +1506,103 @@ function xlsCellText(t) {
 }
 
 // ===================== 嵌入 Excel → HTML（颜色 + 合并单元格） =====================
-function parseStyles(xml) {
+
+// Excel 标准索引色板（indexed 0-63），用于解析 @_indexed 颜色
+const INDEXED_COLORS = [
+  '000000','FFFFFF','FF0000','00FF00','0000FF','FFFF00','FF00FF','00FFFF',
+  '000000','FFFFFF','FF0000','00FF00','0000FF','FFFF00','FF00FF','00FFFF',
+  '800000','008000','000080','808000','800080','008080','C0C0C0','808080',
+  '9999FF','993366','FFFFCC','CCFFFF','660066','FF8080','0066CC','CCCCFF',
+  '000080','FF00FF','FFFF00','00FFFF','800080','800000','008080','0000FF',
+  '00CCFF','CCFFFF','CCFFCC','FFFF99','99CCFF','FF99CC','CC99FF','FFCC99',
+  '3366FF','33CCCC','99CC00','FFCC00','FF9900','FF6600','666699','969696',
+  '003366','339966','003300','333300','993300','993366','333399','333333',
+];
+
+function hexToRgb(hex) {
+  const s = String(hex || '').replace(/^#/, '');
+  if (!/^[0-9A-Fa-f]{6}$/.test(s)) return null;
+  return { r: parseInt(s.slice(0, 2), 16), g: parseInt(s.slice(2, 4), 16), b: parseInt(s.slice(4, 6), 16) };
+}
+function rgbToHex(r, g, b) {
+  const h = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0').toUpperCase();
+  return '#' + h(r) + h(g) + h(b);
+}
+// 应用 Excel 的 tint / shade（HLS 亮度调整，忠实还原主题色变浅/加深）
+function applyTintShade(hex, tint, shade) {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return hex;
+  const lum = (Math.max(rgb.r, rgb.g, rgb.b) + Math.min(rgb.r, rgb.g, rgb.b)) / 2 / 255;
+  let nl = lum;
+  if (shade != null && !Number.isNaN(shade)) nl = lum * (1 - shade);
+  else if (tint != null && !Number.isNaN(tint)) nl = tint < 0 ? lum * (1 + tint) : lum * (1 - tint) + tint;
+  if (nl <= 0) return '#000000';
+  if (nl >= 1) return '#FFFFFF';
+  const ratio = lum > 0 ? nl / lum : 0;
+  return rgbToHex(rgb.r * ratio, rgb.g * ratio, rgb.b * ratio);
+}
+
+// 解析 xl/theme/theme1.xml 的 clrScheme → 主题色 index 0-11 的十六进制色
+function parseTheme(xml) {
+  const theme = [];
+  if (!xml) return theme;
+  try {
+    const tree = new XMLParser(XML_OPTS).parse(xml);
+    const root = tree.find((n) => nodeTag(n) === 'theme');
+    const clrScheme = root ? findDescendant(root, 'clrScheme') : null;
+    if (!clrScheme) return theme;
+    const keys = ['dk1', 'lt1', 'dk2', 'lt2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];
+    keys.forEach((key, idx) => {
+      const el = findChild(clrScheme, key);
+      if (!el) return;
+      const srgb = findChild(el, 'srgbClr');
+      if (srgb) {
+        const v = attr(srgb, '@_val') || '';
+        if (/^[0-9A-Fa-f]{6}$/.test(v)) theme[idx] = v.toUpperCase();
+        return;
+      }
+      const sys = findChild(el, 'sysClr');
+      if (sys) {
+        const v = attr(sys, '@_val') || '';
+        const lastClr = attr(sys, '@_lastClr') || '';
+        if (v === 'window') theme[idx] = 'FFFFFF';
+        else if (v === 'windowText') theme[idx] = '000000';
+        else if (/^[0-9A-Fa-f]{6}$/.test(lastClr)) theme[idx] = lastClr.toUpperCase();
+      }
+    });
+  } catch (e) {}
+  return theme;
+}
+
+// 把一个 <color>/<fgColor>/<bgColor> 元素解析为 CSS 颜色（支持 rgb / theme / indexed + tint / shade）
+function resolveColorEl(colorEl, theme) {
+  if (!colorEl) return '';
+  let hex = '';
+  const rgb = attr(colorEl, '@_rgb');
+  if (rgb) {
+    hex = argbToCss(rgb);
+  } else {
+    const themeIdx = attr(colorEl, '@_theme');
+    if (themeIdx != null && themeIdx !== '') {
+      const t = theme[parseInt(themeIdx, 10)];
+      if (t) hex = '#' + t;
+    } else {
+      const indexed = attr(colorEl, '@_indexed');
+      if (indexed != null && indexed !== '') {
+        const c = INDEXED_COLORS[parseInt(indexed, 10)];
+        if (c) hex = '#' + c;
+      }
+    }
+  }
+  if (!hex) return '';
+  const tint = attr(colorEl, '@_tint');
+  const shade = attr(colorEl, '@_shade');
+  if (shade != null && shade !== '') return applyTintShade(hex, null, parseFloat(shade));
+  if (tint != null && tint !== '') return applyTintShade(hex, parseFloat(tint), null);
+  return hex;
+}
+
+function parseStyles(xml, theme) {
   const fills = [];
   const fonts = [];
   const cellXfs = [];
@@ -1473,10 +1617,10 @@ function parseStyles(xml) {
       const pf = findChild(fill, 'patternFill');
       if (!pf) { fills.push(null); continue; }
       const fg = findChild(pf, 'fgColor');
-      let color = fg ? argbToCss(attr(fg, '@_rgb')) : '';
+      let color = resolveColorEl(fg, theme);
       if (!color) {
         const bg = findChild(pf, 'bgColor');
-        color = bg ? argbToCss(attr(bg, '@_rgb')) : '';
+        color = resolveColorEl(bg, theme);
       }
       fills.push(color || null);
     }
@@ -1485,9 +1629,13 @@ function parseStyles(xml) {
   if (fontsEl) {
     for (const font of childrenOf(fontsEl).filter((c) => nodeTag(c) === 'font')) {
       const colorEl = findChild(font, 'color');
-      const color = colorEl ? argbToCss(attr(colorEl, '@_rgb')) : null;
+      const color = resolveColorEl(colorEl, theme) || null;
       const bold = !!findChild(font, 'b');
-      fonts.push({ color, bold });
+      const italic = !!findChild(font, 'i');
+      const underline = !!findChild(font, 'u');
+      const szEl = findChild(font, 'sz');
+      const sz = szEl ? (parseFloat(attr(szEl, '@_val')) || null) : null;
+      fonts.push({ color, bold, italic, underline, sz });
     }
   }
   const numFmtsEl = findChild(root, 'numFmts');
@@ -1504,13 +1652,16 @@ function parseStyles(xml) {
       const fillId = parseInt(attr(xf, '@_fillId') || '0', 10);
       const fontId = parseInt(attr(xf, '@_fontId') || '0', 10);
       const numFmtId = parseInt(attr(xf, '@_numFmtId') || '0', 10);
-      cellXfs.push({ fill: fills[fillId] || null, font: fonts[fontId] || null, numFmtId });
+      const alignment = findChild(xf, 'alignment');
+      const alignH = alignment ? (attr(alignment, '@_horizontal') || '') : '';
+      const alignV = alignment ? (attr(alignment, '@_vertical') || '') : '';
+      cellXfs.push({ fill: fills[fillId] || null, font: fonts[fontId] || null, numFmtId, alignH, alignV });
     }
   }
   return { fills, fonts, cellXfs, numFmts };
 }
 
-function parseSheetHtml(xml, shared, cellXfs, numFmts) {
+function parseSheetHtml(xml, shared, cellXfs, numFmts, theme) {
   const tree = new XMLParser(XML_OPTS).parse(xml);
   const root = tree.find((n) => nodeTag(n) === 'worksheet');
   if (!root) return null;
@@ -1525,16 +1676,22 @@ function parseSheetHtml(xml, shared, cellXfs, numFmts) {
         if (r <= 0 || col <= 0) continue;
         const t = attr(c, '@_t');
         let val = '';
+        let richHtml = '';
         if (t === 's') {
           const v = findChild(c, 'v');
           const idx = v ? parseInt(textOf(v), 10) : -1;
-          val = idx >= 0 && shared[idx] != null ? shared[idx] : '';
+          const sh = idx >= 0 && shared[idx] != null ? shared[idx] : null;
+          val = sh ? (sh.text != null ? sh.text : sh) : '';
+          richHtml = sh && sh.html ? sh.html : '';
         } else if (t === 'inlineStr') {
           const is = findChild(c, 'is');
           if (is) {
             let s = '';
             for (const tt of findAllDescendants(is, 't')) s += textOf(tt);
             val = s;
+            if (childrenOf(is).some((x) => nodeTag(x) === 'r' && findChild(x, 'rPr'))) {
+              richHtml = richTextToHtml(is, theme);
+            }
           }
         } else {
           const v = findChild(c, 'v');
@@ -1550,9 +1707,15 @@ function parseSheetHtml(xml, shared, cellXfs, numFmts) {
         }
         grid[r + ',' + col] = {
           text,
+          html: richHtml,
           fill: st.fill || null,
           font: (st.font && st.font.color) || null,
-          bold: !!(st.font && st.font.bold)
+          bold: !!(st.font && st.font.bold),
+          italic: !!(st.font && st.font.italic),
+          underline: !!(st.font && st.font.underline),
+          fontSize: (st.font && st.font.sz) || null,
+          alignH: st.alignH || '',
+          alignV: st.alignV || ''
         };
         if (r > maxR) maxR = r;
         if (col > maxC) maxC = col;
@@ -1683,10 +1846,10 @@ function renderXlsxHtmlTable(rows, merges, allowFilter, fillWidth) {
   let colgroup, tableStyle;
   if (fillWidth) {
     colgroup = '<colgroup>' + colWidths.map((w) => `<col style="width:${totalWidth > 0 ? (w / totalWidth * 100).toFixed(2) : 0}%">`).join('') + '</colgroup>';
-    tableStyle = 'table-layout:fixed;width:100%';
+    tableStyle = 'table-layout:fixed;width:100%;border-collapse:collapse';
   } else {
     colgroup = '<colgroup>' + colWidths.map((w) => `<col style="width:${w}px">`).join('') + '</colgroup>';
-    tableStyle = 'table-layout:fixed;width:auto';
+    tableStyle = 'table-layout:fixed;width:auto;border-collapse:collapse';
   }
   const lines = [`<table class="xlsx-table" style="${tableStyle}"${tableAttrs.length ? ' ' + tableAttrs.join(' ') : ''}>`, colgroup];
   for (let r = 0; r < H; r++) {
@@ -1711,8 +1874,8 @@ function renderXlsxHtmlTable(rows, merges, allowFilter, fillWidth) {
       const attrs = [];
       if (colspan > 1) attrs.push(`colspan="${colspan}"`);
       if (rowspan > 1) attrs.push(`rowspan="${rowspan}"`);
-      attrs.push(`style="${tdStyle(cell.fill, cell.font)}"`);
-      const cellHtml = escapeHtml(cell.text).replace(/\r?\n/g, '<br>');
+      attrs.push(`style="${tdStyle(cell.fill, cell.font, cell)};border:1px solid #D9D9D9"`);
+      const cellHtml = cell.html || escapeHtml(cell.text).replace(/\r?\n/g, '<br>');
       lines.push(`<td ${attrs.join(' ')}>${cellHtml || '&nbsp;'}</td>`);
     }
     lines.push('</tr>');
@@ -1723,10 +1886,11 @@ function renderXlsxHtmlTable(rows, merges, allowFilter, fillWidth) {
 
 async function renderXlsxHtml(buf, label, allowFilter) {
   const zip = await JSZip.loadAsync(buf);
-  const shared = parseSharedStrings(await zipString(zip, 'xl/sharedStrings.xml'));
+  const theme = parseTheme(await zipString(zip, 'xl/theme/theme1.xml'));
+  const shared = parseSharedStrings(await zipString(zip, 'xl/sharedStrings.xml'), theme);
   const sheetXml = await zipString(zip, pickSheet(zip));
-  const styles = parseStyles(await zipString(zip, 'xl/styles.xml'));
-  const parsed = parseSheetHtml(sheetXml, shared, styles.cellXfs, styles.numFmts);
+  const styles = parseStyles(await zipString(zip, 'xl/styles.xml'), theme);
+  const parsed = parseSheetHtml(sheetXml, shared, styles.cellXfs, styles.numFmts, theme);
   if (!parsed || !parsed.rows.length) return '';
   const { rows, merges } = trimSheetHtml(parsed.rows, parsed.merges);
   if (!rows.length) return '';
@@ -1819,8 +1983,9 @@ async function listXlsxSheets(buf) {
 // xlsx buffer → 高保真 HTML（支持筛选多个工作表，按名称作为标题拼接）
 async function convertXlsxToHtml(buf, allowFilter, sheetIndexes) {
   const zip = await JSZip.loadAsync(buf);
-  const shared = parseSharedStrings(await zipString(zip, 'xl/sharedStrings.xml'));
-  const styles = parseStyles(await zipString(zip, 'xl/styles.xml'));
+  const theme = parseTheme(await zipString(zip, 'xl/theme/theme1.xml'));
+  const shared = parseSharedStrings(await zipString(zip, 'xl/sharedStrings.xml'), theme);
+  const styles = parseStyles(await zipString(zip, 'xl/styles.xml'), theme);
   const allSheets = await listXlsxSheets(buf);
   const selected = (sheetIndexes && sheetIndexes.length) ? sheetIndexes.map((i) => allSheets[i]).filter(Boolean) : allSheets;
   const parts = [];
@@ -1828,7 +1993,7 @@ async function convertXlsxToHtml(buf, allowFilter, sheetIndexes) {
     if (!sh.path) continue;
     const sheetXml = await zipString(zip, sh.path);
     if (!sheetXml) continue;
-    const parsed = parseSheetHtml(sheetXml, shared, styles.cellXfs, styles.numFmts);
+    const parsed = parseSheetHtml(sheetXml, shared, styles.cellXfs, styles.numFmts, theme);
     if (!parsed || !parsed.rows.length) continue;
     const { rows, merges } = trimSheetHtml(parsed.rows, parsed.merges);
     if (!rows.length) continue;
@@ -1846,8 +2011,9 @@ async function convertXlsxToHtml(buf, allowFilter, sheetIndexes) {
 // xlsx → 每个工作表独立 HTML 段（[{ name, html }]），供「按 Sheet 分屏」使用
 async function convertXlsxToHtmlSheets(buf, allowFilter, sheetIndexes) {
   const zip = await JSZip.loadAsync(buf);
-  const shared = parseSharedStrings(await zipString(zip, 'xl/sharedStrings.xml'));
-  const styles = parseStyles(await zipString(zip, 'xl/styles.xml'));
+  const theme = parseTheme(await zipString(zip, 'xl/theme/theme1.xml'));
+  const shared = parseSharedStrings(await zipString(zip, 'xl/sharedStrings.xml'), theme);
+  const styles = parseStyles(await zipString(zip, 'xl/styles.xml'), theme);
   const allSheets = await listXlsxSheets(buf);
   const indexes = (sheetIndexes && sheetIndexes.length) ? sheetIndexes : allSheets.map((_, i) => i);
   const out = [];
@@ -1856,7 +2022,7 @@ async function convertXlsxToHtmlSheets(buf, allowFilter, sheetIndexes) {
     if (!sh || !sh.path) continue;
     const sheetXml = await zipString(zip, sh.path);
     if (!sheetXml) continue;
-    const parsed = parseSheetHtml(sheetXml, shared, styles.cellXfs, styles.numFmts);
+    const parsed = parseSheetHtml(sheetXml, shared, styles.cellXfs, styles.numFmts, theme);
     if (!parsed || !parsed.rows.length) continue;
     const { rows, merges } = trimSheetHtml(parsed.rows, parsed.merges);
     if (!rows.length) continue;
@@ -1872,6 +2038,13 @@ let _xlsxLib = null;
 function xlsxLib() {
   if (!_xlsxLib) _xlsxLib = require('xlsx');
   return _xlsxLib;
+}
+
+// OLE 复合文件（CFB，WPS 编辑保存的嵌入 Excel 常存成 .bin）解析：懒加载 cfb
+let _cfbLib = null;
+function cfbLib() {
+  if (!_cfbLib) _cfbLib = require('cfb');
+  return _cfbLib;
 }
 
 // .xls 中「有内容」的工作表名列表（过滤空 Sheet）
